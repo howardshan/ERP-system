@@ -49,14 +49,19 @@ export interface OllamaConfig {
   baseUrl: string;
   model: string;
   think: boolean;
+  /** LLM gateway (scripts/llm-gateway) — also serves the file library. */
+  gatewayUrl: string;
 }
 
 const LS_KEY = 'erp_supply_chain_llm';
 const DEFAULT_URL = (import.meta.env.VITE_OLLAMA_URL as string | undefined) || 'http://127.0.0.1:11434';
 const DEFAULT_MODEL = (import.meta.env.VITE_OLLAMA_MODEL as string | undefined) || 'qwen3:32b';
+const DEFAULT_GATEWAY = (import.meta.env.VITE_LLM_GATEWAY_URL as string | undefined)
+  || (import.meta.env.VITE_OLLAMA_URL as string | undefined)
+  || 'http://127.0.0.1:11435';
 
 export function getOllamaConfig(): OllamaConfig {
-  const fallback: OllamaConfig = { baseUrl: DEFAULT_URL, model: DEFAULT_MODEL, think: false };
+  const fallback: OllamaConfig = { baseUrl: DEFAULT_URL, model: DEFAULT_MODEL, think: false, gatewayUrl: DEFAULT_GATEWAY };
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return fallback;
@@ -74,7 +79,7 @@ function url(cfg: OllamaConfig, path: string) {
   return cfg.baseUrl.replace(/\/+$/, '') + path;
 }
 
-async function authHeaders(): Promise<Record<string, string>> {
+export async function authHeaders(): Promise<Record<string, string>> {
   try {
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
@@ -85,7 +90,7 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 /** Turn a gateway/Ollama error response into a readable message. */
-async function errorOf(res: Response): Promise<Error> {
+export async function errorOf(res: Response): Promise<Error> {
   let detail = '';
   try { detail = ((await res.json()) as { error?: string }).error ?? ''; } catch { /* ignore */ }
   return new Error(detail ? `${detail} (HTTP ${res.status})` : `HTTP ${res.status}`);

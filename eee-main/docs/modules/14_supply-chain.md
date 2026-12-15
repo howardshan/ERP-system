@@ -22,21 +22,27 @@
 | BR-SC-02 | 每个工具最多返回 40 行明细（附 total），单轮对话最多 6 次工具调用，防止上下文爆掉或死循环。 |
 | BR-SC-03 | 模型回答必须基于工具返回的数据，不得编造数字（写在 system prompt 中）；回答语言跟随界面语言。 |
 | BR-SC-04 | 外网只能经 LLM Gateway 访问模型：必须带有效的 ERP 登录凭证，且该用户有 `supply_chain.ai_agent.use` 权限；只转发 `GET /api/version`、`/api/tags`、`/api/ps` 和 `POST /api/chat`，拉取 / 删除 / 创建模型等接口一律拒绝。 |
+| BR-SC-05 | 文件库文件只存在模型主机本地磁盘（默认 `C:\ERP-Uploads`，环境变量 `ERP_UPLOAD_DIR` 可改），不上传 Supabase 或任何云端。文件库**没有删除 / 移动 / 改名接口**，上传即永久保留（与「不删除不移动现有资料」的规则一致）。 |
+| BR-SC-06 | 文件库访问权限：列表与下载需 `supply_chain.documents.view`，上传需 `supply_chain.documents.upload`（以 view 为前提）。仅允许文档 / 图片 / 视频 / 音频 / 压缩包的白名单扩展名（其他 415），单文件最大 5 GB（超出 413），空文件拒绝（400）。 |
+| BR-SC-07 | Claude（开发助手）不得读取上传文件夹：用户级 `~/.claude/settings.json` 的 `permissions.deny` 已加 `Read(//C:/ERP-Uploads/**)`、`Edit(//C:/ERP-Uploads/**)`（及 `//c/` 写法）。该规则拦截 Claude 的文件工具及涉及该路径的命令，不是操作系统级隔离；网关进程自身读写不受影响。 |
 
 ## Routes / Screens
 
 | screen | File | Description |
 |---|---|---|
 | `agent`（默认） | `src/pages/supplyChain/AgentChatPage.tsx` | AI 助手聊天界面：示例问题、显示工具调用过程、Markdown 表格回答、停止 / 清空；需权限 `supply_chain.ai_agent.use` |
-| `model` | `src/pages/supplyChain/LocalModelPage.tsx` | 本地大模型：Ollama 在线状态与版本、已加载到显存的模型、选择模型、深度思考开关、一键测试 |
+| `files` | `src/pages/supplyChain/FileLibraryPage.tsx` | 文件库：批量上传（按钮多选为主、拖放为辅，2 个并发，显示进度、可取消）、按类型筛选、搜索、下载；需权限 `supply_chain.documents.view`（上传按钮需 `documents.upload`）；无删除功能 |
+| `model` | `src/pages/supplyChain/LocalModelPage.tsx` | 本地大模型：Ollama 在线状态与版本、已加载到显存的模型、选择模型、深度思考开关、一键测试；可填写「文件服务（网关）地址」 |
 
 ## Components / Services
 
 | File | Purpose |
 |---|---|
-| `src/pages/supplyChain/SupplyChainModule.tsx` | 模块外壳（侧栏 + 头部），路由两个子页面 |
+| `src/pages/supplyChain/SupplyChainModule.tsx` | 模块外壳（侧栏 + 头部），路由三个子页面（agent / files / model） |
 | `src/services/ollamaApi.ts` | Ollama 客户端：配置读写、`/api/version`、`/api/tags`、`/api/ps`、`/api/chat`（非流式 + tools）；每个请求都带 `Authorization: Bearer <Supabase access token>`（给 LLM Gateway 鉴权用，本机 Ollama 会忽略） |
-| `scripts/llm-gateway/server.mjs` | LLM Gateway（零依赖 Node）：校验 ERP 登录 + `supply_chain.ai_agent.use` 权限后转发到 Ollama；`npm run llm-gateway` 手动启动 |
+| `scripts/llm-gateway/server.mjs` | LLM Gateway（零依赖 Node）：校验 ERP 登录 + 按路由检查权限：`/api/*` 需 `ai_agent.use` 并转发到 Ollama，`/files` 需 `documents.view/upload`；`npm run llm-gateway` 手动启动 |
+| `scripts/llm-gateway/files.mjs` | 文件库存储 `FileStore`：`<dir>/<YYYY-MM>/<uuid>__<文件名>` + `<uuid>.meta.json`（名称、类型、大小、sha256、上传人、时间）；先流式写 `.part` 再改名，边写边算 sha256；只有 init / save / list / get，没有删除 |
+| `src/services/fileLibraryApi.ts` | 文件库客户端：`listFiles()`（GET /files）、`uploadFile()`（XHR POST /files?name=…，带进度）、`downloadFile()`（GET /files/<id>）；地址取 `getOllamaConfig().gatewayUrl`（默认 `VITE_LLM_GATEWAY_URL` → `VITE_OLLAMA_URL` → `http://127.0.0.1:11435`） |
 | `scripts/llm-gateway/start-gateway.cmd` | 开机自启用的启动脚本（计划任务调用），日志写到同目录 `gateway.log` |
 | `src/services/supplyChainAgent.ts` | Agent：system prompt、6 个只读工具、工具调用循环 `runAgentTurn()` |
 | `src/locales/{zh,en,es}/supplyChain.json` | i18n 命名空间 `supplyChain` |
@@ -58,6 +64,10 @@
 - 模块访问：`user_module_access.module_id = 'supply_chain'`（在「用户与权限」里给用户勾选，首页才显示卡片）
 - `module_permissions.manage`
 - `ai_agent.use` — 使用 AI 助手（「本地大模型」页不需要此权限）
+- `documents.view` — 查看 / 下载文件库
+- `documents.upload` — 上传文件（前提：`documents.view`）
+
+目前仅 Howard Shan 与 botao 被授予（由用户本人在「用户与认证」中勾选）。
 
 ## Database Tables / RPC
 
@@ -89,3 +99,12 @@
 - **关闭外网访问**：`tailscale funnel --https=8443 off`（不影响 443 上的其他服务）。
 
 **已验证（2026-12-14）**：无 token → 401、伪造 token → 401、`/api/pull` → 404、陌生来源 → 403；有权限的用户经公网地址完成一整轮 agent 对话（工具调用 + 回答）。
+
+## 文件库（本地存储）
+
+- **为什么存本地**：文件（含视频）体积大、后续要给本地模型读取，存本机磁盘免去云存储费用和外传；用户决定「存在本地」。
+- **接口**（全部经 LLM Gateway，同一套 ERP 登录校验）：`GET /files` 列表（不返回磁盘路径）、`POST /files?name=<文件名>` 上传（请求体即文件内容，返回 201 + 元数据）、`GET /files/<id>` 下载（`Content-Disposition: attachment; filename*=UTF-8''…`）。
+- **外网**：与 AI 助手同一个 Funnel 地址 `https://howarddesktop.tail42466f.ts.net:8443`；`server.requestTimeout = 0`，大文件上传不会被超时截断。
+- **验证（2026-12-14）**：未登录 401（本机与外网）；上传中文文件名 .txt → 201；列表 200、无 `path` 字段；下载 200 且内容与上传一致、文件名正确；`.exe` → 415；空文件 → 400；页面列表正常显示。测试文件 `claude-上传测试.txt`（56 B）因无删除接口保留在库中。
+- **注意**：开机自启计划任务停止时不会结束 node 子进程，更新网关代码后需结束占用 11435 端口的 node 进程再启动任务。
+- **下一步（未做）**：让本地模型读取文档 / 视频（文本抽取、音视频转写），设计待确认。

@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bot, Cpu, LayoutGrid, ArrowLeft } from 'lucide-react';
+import { Bot, Cpu, LayoutGrid, ArrowLeft, FolderOpen } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { usePermissions } from '../../contexts/PermissionContext';
 import { useSidebar, sidebarOffCanvas, SidebarScrim, SidebarToggle } from '../../components/layout/mobileNav';
 import AgentChatPage from './AgentChatPage';
 import LocalModelPage from './LocalModelPage';
+import FileLibraryPage from './FileLibraryPage';
+
+type Screen = 'agent' | 'files' | 'model';
 
 function NavItem({ icon: Icon, label, isActive, onClick }: {
   icon: React.ElementType; label: string; isActive: boolean; onClick: () => void;
@@ -27,11 +30,12 @@ function NavItem({ icon: Icon, label, isActive, onClick }: {
 
 export default function SupplyChainModule({ onHome }: { onHome: () => void }) {
   const { t } = useTranslation('supplyChain');
-  const [screen, setScreen] = useState<'agent' | 'model'>('agent');
+  const [screen, setScreen] = useState<Screen>('agent');
   const { can } = usePermissions();
   const canUseAgent = can('supply_chain', 'ai_agent', 'use');
+  const canViewFiles = can('supply_chain', 'documents', 'view');
   const { open, openSidebar, closeSidebar } = useSidebar();
-  const navigate = (s: 'agent' | 'model') => { setScreen(s); closeSidebar(); };
+  const navigate = (s: Screen) => { setScreen(s); closeSidebar(); };
 
   return (
     <div className="min-h-screen bg-[#faf8f5] flex">
@@ -55,6 +59,9 @@ export default function SupplyChainModule({ onHome }: { onHome: () => void }) {
         </div>
         <nav className="flex-1 overflow-y-auto space-y-0.5 pb-4">
           <NavItem icon={Bot} label={t('nav.agent')} isActive={screen === 'agent'} onClick={() => navigate('agent')} />
+          {canViewFiles && (
+            <NavItem icon={FolderOpen} label={t('nav.files')} isActive={screen === 'files'} onClick={() => navigate('files')} />
+          )}
           <NavItem icon={Cpu} label={t('nav.model')} isActive={screen === 'model'} onClick={() => navigate('model')} />
         </nav>
       </aside>
@@ -72,8 +79,8 @@ export default function SupplyChainModule({ onHome }: { onHome: () => void }) {
           </div>
           <span className="text-[10px] uppercase tracking-widest font-bold text-slate-400">{t('title')}</span>
         </header>
-        <div className="flex-1 min-h-0">
-          {screen === 'model' ? <LocalModelPage /> : canUseAgent ? (
+        <div className={cn('flex-1 min-h-0', screen !== 'agent' && 'overflow-y-auto')}>
+          {screen === 'model' ? <LocalModelPage /> : screen === 'files' && canViewFiles ? <FileLibraryPage /> : canUseAgent ? (
             <AgentChatPage onOpenModel={() => navigate('model')} />
           ) : (
             <p className="p-8 text-sm text-slate-500">{t('agent.noPermission')}</p>

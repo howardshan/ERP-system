@@ -5,7 +5,8 @@
   "title": "Supply Chain",
   "nav": {
     "agent": "AI Agent",
-    "model": "Local Model"
+    "model": "Local Model",
+    "files": "File Library"
   },
   "agent": {
     "title": "Supply Chain AI Agent",
@@ -46,6 +47,43 @@
     "saved": "Saved",
     "test": "Test",
     "testing": "Testing…",
-    "testPrompt": "Introduce yourself in one sentence."
+    "testPrompt": "Introduce yourself in one sentence.",
+    "gatewayUrl": "Gateway URL (file library & remote access)",
+    "gatewayHint": "On this computer use http://127.0.0.1:11435; from other networks use https://howarddesktop.tail42466f.ts.net:8443"
+  },
+  "files": {
+    "title": "File Library",
+    "subtitle": "Batch-upload documents, videos, images and audio. Files are kept only on the model host's disk — nothing goes to the cloud.",
+    "refresh": "Refresh",
+    "loadError": "Cannot read the file library",
+    "choose": "Choose files (multiple)",
+    "dropHint": "Or drag files here. Max {{max}} per file.",
+    "types": "Supported formats",
+    "queue": "Uploads {{done}}/{{total}}",
+    "clearQueue": "Clear list",
+    "waiting": "Waiting…",
+    "cancel": "Cancel",
+    "typeNotAllowed": "This file type is not supported",
+    "tooLarge": "File is larger than {{max}}",
+    "empty": "Empty file",
+    "kind": {
+      "all": "All",
+      "document": "Documents",
+      "video": "Videos",
+      "image": "Images",
+      "audio": "Audio",
+      "archive": "Archives"
+    },
+    "search": "Search name or uploader",
+    "col": {
+      "name": "Name",
+      "size": "Size",
+      "by": "Uploaded by",
+      "at": "Uploaded at"
+    },
+    "loading": "Loading…",
+    "empty_list": "No files yet",
+    "download": "Download",
+    "storageNote": "Files are stored locally on the model host. The library has no delete function. Uploads and downloads are unavailable while the model host is off."
   }
 }

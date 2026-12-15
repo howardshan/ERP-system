@@ -5,7 +5,8 @@
   "title": "Cadena de Suministro",
   "nav": {
     "agent": "Agente IA",
-    "model": "Modelo local"
+    "model": "Modelo local",
+    "files": "Biblioteca de archivos"
   },
   "agent": {
     "title": "Agente IA de Cadena de Suministro",
@@ -46,6 +47,43 @@
     "saved": "Guardado",
     "test": "Probar",
     "testing": "Probando…",
-    "testPrompt": "Preséntate en una sola frase."
+    "testPrompt": "Preséntate en una sola frase.",
+    "gatewayUrl": "URL del gateway (biblioteca y acceso remoto)",
+    "gatewayHint": "En esta computadora usa http://127.0.0.1:11435; desde otras redes usa https://howarddesktop.tail42466f.ts.net:8443"
+  },
+  "files": {
+    "title": "Biblioteca de archivos",
+    "subtitle": "Sube en lote documentos, videos, imágenes y audio. Los archivos se guardan solo en el disco del equipo del modelo; nada va a la nube.",
+    "refresh": "Actualizar",
+    "loadError": "No se puede leer la biblioteca",
+    "choose": "Elegir archivos (varios)",
+    "dropHint": "O arrastra archivos aquí. Máximo {{max}} por archivo.",
+    "types": "Formatos admitidos",
+    "queue": "Subidas {{done}}/{{total}}",
+    "clearQueue": "Limpiar lista",
+    "waiting": "En espera…",
+    "cancel": "Cancelar",
+    "typeNotAllowed": "Este tipo de archivo no es compatible",
+    "tooLarge": "El archivo supera {{max}}",
+    "empty": "Archivo vacío",
+    "kind": {
+      "all": "Todos",
+      "document": "Documentos",
+      "video": "Videos",
+      "image": "Imágenes",
+      "audio": "Audio",
+      "archive": "Comprimidos"
+    },
+    "search": "Buscar nombre o usuario",
+    "col": {
+      "name": "Nombre",
+      "size": "Tamaño",
+      "by": "Subido por",
+      "at": "Fecha"
+    },
+    "loading": "Cargando…",
+    "empty_list": "Aún no hay archivos",
+    "download": "Descargar",
+    "storageNote": "Los archivos se guardan localmente en el equipo del modelo. La biblioteca no permite borrar. No se puede subir ni descargar mientras ese equipo esté apagado."
   }
 }

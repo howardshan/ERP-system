@@ -480,6 +480,15 @@ export const PERMISSION_STRUCTURE: Record<string, ModuleDef> = {
           { id: 'use', label: 'Use AI Agent', prereq: null },
         ],
       },
+      // Files are stored on the model host's disk (scripts/llm-gateway), not in
+      // Supabase. No delete permission on purpose.
+      documents: {
+        label: 'File Library',
+        permissions: [
+          { id: 'view',   label: 'View / Download', prereq: null },
+          { id: 'upload', label: 'Upload',          prereq: 'view' },
+        ],
+      },
     },
   },
   // M-155 — Central, cross-module system log (reads v_system_audit_log).

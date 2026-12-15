@@ -107,6 +107,15 @@ export default function LocalModelPage() {
           />
         </label>
         <label className="block">
+          <span className="text-xs font-semibold text-slate-600">{t('model.gatewayUrl')}</span>
+          <input
+            value={cfg.gatewayUrl}
+            onChange={e => setCfg({ ...cfg, gatewayUrl: e.target.value })}
+            className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+          <span className="text-[11px] text-slate-400">{t('model.gatewayHint')}</span>
+        </label>
+        <label className="block">
           <span className="text-xs font-semibold text-slate-600">{t('model.model')}</span>
           <select
             value={cfg.model}

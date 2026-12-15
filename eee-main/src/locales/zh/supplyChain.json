@@ -5,7 +5,8 @@
   "title": "供应链",
   "nav": {
     "agent": "AI 助手",
-    "model": "本地大模型"
+    "model": "本地大模型",
+    "files": "文件库"
   },
   "agent": {
     "title": "供应链 AI 助手",
@@ -46,6 +47,43 @@
     "saved": "已保存",
     "test": "测试",
     "testing": "测试中…",
-    "testPrompt": "用一句话介绍你自己。"
+    "testPrompt": "用一句话介绍你自己。",
+    "gatewayUrl": "网关地址(文件库与外网访问)",
+    "gatewayHint": "本机用 http://127.0.0.1:11435;其他网络用公网地址 https://howarddesktop.tail42466f.ts.net:8443"
+  },
+  "files": {
+    "title": "文件库",
+    "subtitle": "批量上传文档、视频、图片和音频。文件只保存在模型主机的硬盘上,不上传到云端。",
+    "refresh": "刷新",
+    "loadError": "无法读取文件库",
+    "choose": "选择文件(可多选)",
+    "dropHint": "也可以把文件拖到这里。单个文件最大 {{max}}。",
+    "types": "支持的格式",
+    "queue": "上传进度 {{done}}/{{total}}",
+    "clearQueue": "清空列表",
+    "waiting": "排队中…",
+    "cancel": "取消",
+    "typeNotAllowed": "不支持这种文件格式",
+    "tooLarge": "文件超过 {{max}}",
+    "empty": "空文件",
+    "kind": {
+      "all": "全部",
+      "document": "文档",
+      "video": "视频",
+      "image": "图片",
+      "audio": "音频",
+      "archive": "压缩包"
+    },
+    "search": "搜索文件名或上传人",
+    "col": {
+      "name": "文件名",
+      "size": "大小",
+      "by": "上传人",
+      "at": "上传时间"
+    },
+    "loading": "加载中…",
+    "empty_list": "还没有文件",
+    "download": "下载",
+    "storageNote": "文件保存在模型主机本地,文件库没有删除功能。模型主机关机时无法上传或下载。"
   }
 }

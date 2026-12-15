@@ -17,9 +17,17 @@
  *   OLLAMA_URL           default http://127.0.0.1:11434
  *   LLM_GATEWAY_ORIGINS  extra allowed browser origins, comma-separated
  *                        (localhost / 127.0.0.1 / tauri:// are always allowed)
+ *   ERP_UPLOAD_DIR       where uploaded files are kept (default C:\ERP-Uploads)
+ *
+ * File library (same auth, permission per route):
+ *   GET  /files            list            needs supply_chain · documents · view
+ *   POST /files?name=…     upload (raw body, one file per request)   documents · upload
+ *   GET  /files/<id>       download        needs documents · view
+ * There is no delete / move endpoint on purpose.
  */
 
 import http from 'node:http';
+import { FileStore, ALLOWED_EXTENSIONS, MAX_FILE_BYTES } from './files.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -40,6 +48,7 @@ const SUPABASE_URL = env('VITE_SUPABASE_URL').replace(/\/+$/, '');
 const SUPABASE_KEY = env('VITE_SUPABASE_ANON_KEY');
 const PORT = Number(env('LLM_GATEWAY_PORT', '11435'));
 const OLLAMA = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
+const UPLOAD_DIR = env('ERP_UPLOAD_DIR', 'C:\\ERP-Uploads');
 const EXTRA_ORIGINS = env('LLM_GATEWAY_ORIGINS').split(',').map(s => s.trim()).filter(Boolean);
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
@@ -47,12 +56,18 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
   process.exit(1);
 }
 
-const ALLOWED = new Map([
-  ['GET /api/version', true],
-  ['GET /api/tags', true],
-  ['GET /api/ps', true],
-  ['POST /api/chat', true],
+// Ollama routes the gateway forwards, and the ERP permission each one needs.
+const OLLAMA_ROUTES = new Map([
+  ['GET /api/version', 'ai_agent.use'],
+  ['GET /api/tags', 'ai_agent.use'],
+  ['GET /api/ps', 'ai_agent.use'],
+  ['POST /api/chat', 'ai_agent.use'],
 ]);
+const PERMISSION_LABEL = {
+  'ai_agent.use': 'Supply Chain · AI Agent · Use AI Agent',
+  'documents.view': 'Supply Chain · File Library · View',
+  'documents.upload': 'Supply Chain · File Library · Upload',
+};
 const MAX_BODY = 4 * 1024 * 1024;
 
 // ── CORS ────────────────────────────────────────────────────────────────────
@@ -71,6 +86,7 @@ function cors(req, res) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Max-Age', '600');
   }
@@ -81,8 +97,8 @@ function send(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-// ── Auth: Supabase token → ERP user → permission grant ─────────────────────
-const cache = new Map(); // token → { ok, name, until }
+// ── Auth: Supabase token → ERP user → Supply Chain permission grants ───────
+const cache = new Map(); // token → { ok, name, grants:Set, until }
 const CACHE_MS = 60_000;
 
 async function sb(path, token) {
@@ -97,21 +113,21 @@ async function sb(path, token) {
 async function authorize(token) {
   const hit = cache.get(token);
   if (hit && hit.until > Date.now()) return hit;
-  let result = { ok: false, name: null, reason: 'invalid_token' };
+  let result = { ok: false, name: null, grants: new Set() };
   const user = await sb('/auth/v1/user', token);
   if (user?.id) {
     const erp = await sb(`/rest/v1/erp_user?select=id,full_name,is_active&auth_user_id=eq.${encodeURIComponent(user.id)}`, token);
     const row = Array.isArray(erp) ? erp[0] : null;
-    if (!row || row.is_active === false) {
-      result = { ok: false, name: user.email, reason: 'no_erp_user' };
-    } else {
+    if (row && row.is_active !== false) {
       const grants = await sb(
-        `/rest/v1/user_permission_grant?select=id&user_id=eq.${row.id}&module_id=eq.supply_chain&resource=eq.ai_agent&permission=eq.use`,
+        `/rest/v1/user_permission_grant?select=resource,permission&user_id=eq.${row.id}&module_id=eq.supply_chain`,
         token,
       );
-      result = Array.isArray(grants) && grants.length > 0
-        ? { ok: true, name: row.full_name || user.email }
-        : { ok: false, name: row.full_name || user.email, reason: 'no_permission' };
+      result = {
+        ok: true,
+        name: row.full_name || user.email,
+        grants: new Set((Array.isArray(grants) ? grants : []).map(g => `${g.resource}.${g.permission}`)),
+      };
     }
   }
   result.until = Date.now() + CACHE_MS;
@@ -121,37 +137,19 @@ async function authorize(token) {
 }
 
 // ── Server ──────────────────────────────────────────────────────────────────
-const server = http.createServer(async (req, res) => {
-  cors(req, res);
-  const path = (req.url || '/').split('?')[0];
+const files = new FileStore(UPLOAD_DIR);
+await files.init();
 
-  if (req.method === 'OPTIONS') {
-    res.writeHead(req.headers.origin && originAllowed(req.headers.origin) ? 204 : 403);
-    return res.end();
-  }
-  if (req.headers.origin && !originAllowed(req.headers.origin)) return send(res, 403, { error: 'origin not allowed' });
-  if (req.method === 'GET' && path === '/health') return send(res, 200, { ok: true });
-  if (!ALLOWED.has(`${req.method} ${path}`)) return send(res, 404, { error: 'not found' });
+function routePermission(method, path) {
+  const ollama = OLLAMA_ROUTES.get(`${method} ${path}`);
+  if (ollama) return { kind: 'ollama', perm: ollama };
+  if (path === '/files' && method === 'GET') return { kind: 'files-list', perm: 'documents.view' };
+  if (path === '/files' && method === 'POST') return { kind: 'files-upload', perm: 'documents.upload' };
+  if (path.startsWith('/files/') && method === 'GET') return { kind: 'files-get', perm: 'documents.view' };
+  return null;
+}
 
-  const auth = req.headers.authorization || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  if (!token) return send(res, 401, { error: 'sign in to the ERP first (missing token)' });
-
-  let who;
-  try {
-    who = await authorize(token);
-  } catch (e) {
-    return send(res, 502, { error: 'auth check failed: ' + e.message });
-  }
-  if (!who.ok) {
-    return send(res, who.reason === 'no_permission' ? 403 : 401, {
-      error: who.reason === 'no_permission'
-        ? 'missing ERP permission: Supply Chain · AI Agent · Use AI Agent'
-        : 'invalid or expired ERP session',
-    });
-  }
-
-  // Read body (bounded), then forward to Ollama.
+async function proxyOllama(req, res, path, who) {
   let body;
   if (req.method === 'POST') {
     const chunks = [];
@@ -163,7 +161,6 @@ const server = http.createServer(async (req, res) => {
     }
     body = Buffer.concat(chunks);
   }
-
   const started = Date.now();
   try {
     const upstream = await fetch(OLLAMA + path, {
@@ -184,9 +181,73 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 502, { error: 'ollama unreachable: ' + e.message });
     else res.end();
   }
+}
+
+const server = http.createServer(async (req, res) => {
+  cors(req, res);
+  const reqUrl = new URL(req.url || '/', 'http://gateway');
+  const path = reqUrl.pathname;
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(req.headers.origin && originAllowed(req.headers.origin) ? 204 : 403);
+    return res.end();
+  }
+  if (req.headers.origin && !originAllowed(req.headers.origin)) return send(res, 403, { error: 'origin not allowed' });
+  if (req.method === 'GET' && path === '/health') return send(res, 200, { ok: true });
+  const route = routePermission(req.method, path);
+  if (!route) return send(res, 404, { error: 'not found' });
+
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token) return send(res, 401, { error: 'sign in to the ERP first (missing token)' });
+
+  let who;
+  try {
+    who = await authorize(token);
+  } catch (e) {
+    return send(res, 502, { error: 'auth check failed: ' + e.message });
+  }
+  if (!who.ok) return send(res, 401, { error: 'invalid or expired ERP session' });
+  if (!who.grants.has(route.perm)) {
+    return send(res, 403, { error: `missing ERP permission: ${PERMISSION_LABEL[route.perm]}` });
+  }
+
+  try {
+    switch (route.kind) {
+      case 'ollama':
+        return await proxyOllama(req, res, path, who);
+      case 'files-list':
+        return send(res, 200, { files: (await files.list()).map(({ path: _p, ...m }) => m), allowed_extensions: ALLOWED_EXTENSIONS, max_bytes: MAX_FILE_BYTES });
+      case 'files-upload': {
+        const name = (reqUrl.searchParams.get('name') || '').trim();
+        if (!name) return send(res, 400, { error: 'missing ?name=' });
+        const meta = await files.save(req, { name, mime: req.headers['content-type'], uploadedBy: who.name });
+        console.log(`${new Date().toISOString()} upload ${who.name} ${meta.kind} ${meta.size}B`);
+        const { path: _p, ...pub } = meta;
+        return send(res, 201, pub);
+      }
+      case 'files-get': {
+        const hit = await files.get(decodeURIComponent(path.slice('/files/'.length)));
+        if (!hit) return send(res, 404, { error: 'file not found' });
+        res.writeHead(200, {
+          'Content-Type': hit.meta.mime,
+          'Content-Length': String(hit.meta.size),
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(hit.meta.name)}`,
+        });
+        hit.stream().pipe(res);
+        return;
+      }
+    }
+  } catch (e) {
+    if (!res.headersSent) send(res, e.status || 500, { error: e.message });
+    else res.end();
+  }
 });
 
+// Large uploads over slow links: don't let Node's default request timeout cut them off.
+server.requestTimeout = 0;
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`LLM gateway on http://127.0.0.1:${PORT} → ${OLLAMA}`);
+  console.log(`File library: ${UPLOAD_DIR}`);
   console.log(`Extra allowed origins: ${EXTRA_ORIGINS.join(', ') || '(none)'}`);
 });
