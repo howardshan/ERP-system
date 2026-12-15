@@ -6,6 +6,7 @@
 
 import { supabase } from '../lib/supabase';
 import { authHeaders, errorOf, getOllamaConfig } from './ollamaApi';
+import { materialPlan, tableList, pickTable, tableRows, MAX_TABLE_ROWS } from './agentPlan';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 export interface MrpItem {
@@ -368,4 +369,44 @@ export async function mrpQuery(kind: 'items' | 'low-stock' | 'open-pos' | 'vendo
     as_of: latest(links), source: 'ERP purchasing data (vendor links)',
     ...cap(links.filter(v => has(q, v.item_code, v.ingredient, v.vendor_name)).map(v => ({ item: v.item_code, ingredient: v.ingredient, vendor: v.vendor_name, lead_time: v.lead_time, moq: v.moq }))),
   };
+}
+
+// ── For the AI agent: planning figures and imported tables (BR-SC-21) ─────────
+// Loaded with the user's own session; the shaping is pure (agentPlan.ts).
+
+let planCache: { at: number; data: Promise<Parameters<typeof materialPlan>[0]> } | null = null;
+const PLAN_CACHE_MS = 2 * 60_000;
+
+async function loadPlanInput(): Promise<Parameters<typeof materialPlan>[0]> {
+  const [items, links, plan, sheet] = await Promise.all([listItemStatus(), listItemVendors(), getPlanData(), getMrpSheet().catch(() => null)]);
+  const leadCol = sheet?.columns.find(c => /^lead time/i.test(c.label));
+  const sheetLeadMonths = new Map<string, number>();
+  if (sheet && leadCol) for (const [code, row] of sheet.byItem) { const v = Number(row[leadCol.key]); if (Number.isFinite(v) && v > 0) sheetLeadMonths.set(code, v); }
+  return { items, links, plan, sheetLeadMonths };
+}
+
+/** The agent's material_plan tool. Data is reused for 2 minutes (one question often calls it several times). */
+export async function agentMaterialPlan(query: string): Promise<unknown> {
+  if (!planCache || Date.now() - planCache.at > PLAN_CACHE_MS) {
+    planCache = { at: Date.now(), data: loadPlanInput() };
+    planCache.data.catch(() => { planCache = null; });
+  }
+  return materialPlan(await planCache.data, query);
+}
+
+export async function agentListTables(): Promise<unknown> {
+  return tableList(await listDatasets());
+}
+
+export async function agentQueryTable(table: unknown, search: string, offset: number, limit: number): Promise<unknown> {
+  const picked = pickTable(await listDatasets(), table);
+  if (!('table' in picked)) return picked;
+  const size = Math.max(1, Math.min(limit || MAX_TABLE_ROWS, MAX_TABLE_ROWS));
+  const from = Math.max(0, Math.floor(offset || 0));
+  let query = supabase.from('sc_dataset_row').select('*', { count: 'exact' }).eq('dataset_id', picked.table.id);
+  const q = safeSearch(search);
+  if (q && picked.table.columns.length) query = query.or(picked.table.columns.map(c => `data->>${c.key}.ilike.*${q}*`).join(','));
+  const { data, error, count } = await query.order('row_no', { ascending: true, nullsFirst: false }).order('id').range(from, from + size - 1);
+  if (error) throw new Error(error.message);
+  return tableRows(picked.table, (data ?? []) as DatasetRow[], count ?? 0, q, from);
 }

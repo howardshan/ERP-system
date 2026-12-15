@@ -18,7 +18,7 @@ import { listWorkOrders, type WorkOrderStatus } from './productionWorkOrderApi';
 import { listDailyReports, type Shift } from './productionRunApi';
 import type { OllamaToolDef } from './ollamaApi';
 import { searchDocuments } from './agentGatewayApi';
-import { mrpQuery } from './purchasingApi';
+import { mrpQuery, agentMaterialPlan, agentListTables, agentQueryTable } from './purchasingApi';
 
 export const MAX_ROWS = 40;
 
@@ -305,6 +305,31 @@ export const GATEWAY_TOOLS: Tool[] = [
       'Vendors per ingredient from the ERP purchasing data: vendor name, lead time, MOQ (no contact details).',
       { query: { type: 'string', description: 'Part of item number, ingredient or vendor name.' } }),
     run: async (a) => mrpQuery('vendors', { q: str(a.query) }),
+  },
+  {
+    def: def('material_plan',
+      'Planning figures per raw material (ERP purchasing data): next arrival date (ETA or estimated from lead time) and every open PO line with its arrival date; '
+      + 'needs from open sales orders x BOM (next 7 / 14 / 21 days, promise date passed, still to pick for all open orders, number of open orders); '
+      + 'need by 3-month average for 7 / 14 / 21 days; picked this month; usage per year (last 3 years + this year) and last 12 months.',
+      { query: { type: 'string', description: 'Part of the item number or description.' } }),
+    run: async (a) => agentMaterialPlan(str(a.query) ?? ''),
+  },
+  {
+    def: def('list_data_tables',
+      'List every table imported from spreadsheets (MRP workbook sheets, sales orders, BOM, usage history, PO requisitions, MOC, ...): table_id, title, sheet, row count, column names. '
+      + 'Use first for supply chain questions the other tools do not cover.',
+      {}),
+    run: async () => agentListTables(),
+  },
+  {
+    def: def('query_data_table',
+      'Read rows of one imported table (from list_data_tables), optionally only rows containing a search text in any column. At most 30 rows per call; use offset for more.',
+      {
+        table: { type: 'string', description: 'table_id, or part of the table title / sheet name.' },
+        search: { type: 'string', description: 'Optional text to find in any column (item number, order number, vendor, ...).' },
+        offset: { type: 'number', description: 'Skip this many rows (for the next page), default 0.' },
+      }),
+    run: async (a) => agentQueryTable(a.table, str(a.search) ?? '', num(a.offset, 0), 30),
   },
   {
     def: def('search_documents',

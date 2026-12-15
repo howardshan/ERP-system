@@ -172,6 +172,8 @@ function mrpBook(): MrpBook {
   }
   return b;
 }
+// Planning / imported-table tools (BR-SC-21): same FAKE planning data as the self-test.
+export { agentMaterialPlan, agentListTables, agentQueryTable } from '../selftest/fixtures/fake-plan';
 export async function mrpQuery(kind: string, params: { q?: string; months?: number } = {}) {
   guard('mrpQuery');
   const b = mrpBook();

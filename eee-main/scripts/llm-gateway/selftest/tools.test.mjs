@@ -11,8 +11,8 @@ try {
   const run = (n, a = {}) => tool(n).run(a);
 
   ok(m.PROCESS_TOOLS.length === 11, 'QC / packaging / production tools registered', `got ${m.PROCESS_TOOLS.length}`);
-  ok(m.GATEWAY_TOOLS.length === 5, 'purchasing (MRP) + document search tools registered', `got ${m.GATEWAY_TOOLS.length}`);
-  ok(m.AGENT_TOOL_NAMES.length === 22, 'agent sees 22 tools (6 warehouse + 11 process + 4 MRP + 1 documents)', `got ${m.AGENT_TOOL_NAMES.length}`);
+  ok(m.GATEWAY_TOOLS.length === 8, 'purchasing (MRP, planning, imported tables) + document search tools registered', `got ${m.GATEWAY_TOOLS.length}`);
+  ok(m.AGENT_TOOL_NAMES.length === 25, 'agent sees 25 tools (6 warehouse + 11 process + 4 MRP + 1 planning + 2 imported tables + 1 documents)', `got ${m.AGENT_TOOL_NAMES.length}`);
   info(`tools: ${m.AGENT_TOOL_NAMES.join(', ')}`);
 
   const o = await run('qc_today_overview');

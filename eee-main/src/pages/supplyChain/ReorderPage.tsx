@@ -2,22 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShoppingCart, RefreshCw, Loader2, Search, AlertTriangle } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { leadDays } from './purchasing/plan';
 import { getLowStock, type LowStock as MrpLowStock, type LowStockRow as MrpLowStockRow } from '../../services/purchasingApi';
 
 const THRESHOLDS = [1, 2, 3, 6];
 const DAYS_PER_MONTH = 30.4;
 
-/** Lead time in days, only when the text names a unit ("3 weeks", "45 days", "2 months", "6周"). Bare numbers are not guessed. */
-export function leadDays(v: string | number | null | undefined): number | null {
-  if (v == null || typeof v === 'number') return null;
-  const m = String(v).toLowerCase().match(/(\d+(?:\.\d+)?)\s*(?:-|–|to|~)?\s*(?:\d+(?:\.\d+)?)?\s*(days?|d\b|天|weeks?|wks?|w\b|周|星期|months?|mos?\b|个月|月)/);
-  if (!m) return null;
-  const n = Number(m[1]);
-  const unit = m[2];
-  if (/^(day|d$|天)/.test(unit)) return n;
-  if (/^(week|wk|w$|周|星期)/.test(unit)) return n * 7;
-  return n * DAYS_PER_MONTH;
-}
+// leadDays moved to purchasing/plan.ts (pure, also used by the AI agent); re-exported here.
+export { leadDays };
 
 type Level = 'stockout' | 'critical' | 'low';
 

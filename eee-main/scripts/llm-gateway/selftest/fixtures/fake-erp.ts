@@ -49,6 +49,8 @@ function book() {
   if (!mrpBook) { const p = pjoin(tmpdir(), `erp-fake-mrp-${process.pid}.xlsx`); writeFileSync(p, makeFakeMrp()); mrpBook = new MrpBook(p); }
   return mrpBook;
 }
+// purchasingApi's planning / table tools → the REAL shaping code (agentPlan.ts) on FAKE data
+export { agentMaterialPlan, agentListTables, agentQueryTable } from './fake-plan';
 export async function mrpQuery(kind: string, params: { q?: string; months?: number } = {}) {
   calls.push(`mrp:${kind}:${params.q ?? params.months ?? ''}`);
   const b = book();

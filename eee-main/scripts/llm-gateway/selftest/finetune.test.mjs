@@ -33,7 +33,7 @@ try {
   const noTool = train.filter(t => !t.messages.some(m => m.tool_calls)).length / train.length;
   ok(en > 0.03 && en < 0.35, `some English examples (${Math.round(en * 100)}%)`);
   ok(noTool > 0.08 && noTool < 0.4, `some examples need no tool — refusals / out of scope (${Math.round(noTool * 100)}%)`);
-  ok(train.every(t => t.tools.length === 22), 'every example carries the 22 real tool definitions');
+  ok(train.every(t => t.tools.length === 25), 'every example carries the 25 real tool definitions');
   ok(train.every(t => t.messages[0].content.includes('FAKE-CO')), 'system prompt uses the FAKE company profile, not the real one');
 
   // Fictional only: every product / work-order / lot code is from the made-up families.

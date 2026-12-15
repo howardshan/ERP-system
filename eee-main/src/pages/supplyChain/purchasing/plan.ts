@@ -9,6 +9,18 @@ const key = (code: string) => code.trim().toUpperCase();
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 export const todayIso = () => iso(new Date());
 
+/** Lead time in days, only when the text names a unit ("3 weeks", "45 days", "2 months", "6周"). Bare numbers are not guessed. */
+export function leadDays(v: string | number | null | undefined): number | null {
+  if (v == null || typeof v === 'number') return null;
+  const m = String(v).toLowerCase().match(/(\d+(?:\.\d+)?)\s*(?:-|–|to|~)?\s*(?:\d+(?:\.\d+)?)?\s*(days?|d\b|天|weeks?|wks?|w\b|周|星期|months?|mos?\b|个月|月)/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2];
+  if (/^(day|d$|天)/.test(unit)) return n;
+  if (/^(week|wk|w$|周|星期)/.test(unit)) return n * 7;
+  return n * DAYS_PER_MONTH;
+}
+
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + Math.round(days));
