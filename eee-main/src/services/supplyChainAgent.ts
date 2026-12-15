@@ -9,7 +9,7 @@ import {
   listItems, listBalance, listExpiring, listTransactions, listGoodsReceipts, listLots,
 } from './warehouseApi';
 import { ollamaChat, type OllamaMessage } from './ollamaApi';
-import { PROCESS_TOOLS, cap, matches, num, MAX_ROWS, type Tool } from './supplyChainTools';
+import { PROCESS_TOOLS, GATEWAY_TOOLS, cap, matches, num, MAX_ROWS, type Tool } from './supplyChainTools';
 
 const MAX_ROUNDS = 6;
 
@@ -135,6 +135,7 @@ const TOOLS: Tool[] = [
     run: async () => cap(await listGoodsReceipts()),
   },
   ...PROCESS_TOOLS,
+  ...GATEWAY_TOOLS,
 ];
 
 /** All tools the agent can call (also used, with fake data, to build fine-tune examples). */

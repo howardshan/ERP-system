@@ -109,6 +109,37 @@ export function makeWorld(seed, now = Date.now()) {
   }
   const receipts = r.shuffle(lots).slice(0, r.int(0, 4)).map((l, i) => ({ grn_no: `GRN-D${r.int(1000, 9999)}${i}`, received_at: ago(r.int(0, 20)), item_sku: l.m.sku, item_name: l.m.name, lot_number: l.lot, quantity: r.int(4, 40) * 25, uom: l.m.uom, supplier: `Supplier ${String.fromCharCode(65 + r.int(0, 25))}` }));
 
+  // ── Purchasing MRP workbook (same columns as the real one; all made up) ──
+  const vendorNames = r.shuffle(['Vendor Alpha', 'Vendor Birch', 'Vendor Cedar', 'Vendor Delta', 'Vendor Ember', 'Vendor Fjord', 'Vendor Grove']);
+  const mrpItems = materials.map((m, i) => {
+    const avg = r.round(r.int(5, 400) * (m.uom === 'lb' ? 10 : 4), 1);
+    const cover = r.pick([0.2, 0.4, 0.7, 1.1, 1.6, 2.5, 3.2, 5, 8]);
+    const cur = r.round(avg * cover, 1);
+    const incoming = r.next() < 0.35 ? r.int(2, 20) * 100 : 0;
+    return { item: m.sku, desc: m.name, last: r.round(avg * (0.6 + r.next() * 0.8), 1), avg, cur, incoming, moh: r.round(cur / avg, 1), vendor: vendorNames[i % vendorNames.length], lead: ((n) => `${n} week${n > 1 ? "s" : ""}`)(r.int(1, 8)), moq: `${r.int(1, 40) * 25} ${m.uom}` };
+  });
+  const mrpPOs = [];
+  for (const it of mrpItems) {
+    for (let k = 0; k < r.int(0, 2); k++) {
+      const ord = r.int(4, 80) * 25;
+      const state = r.pick(['open', 'open', 'partial', 'received']);
+      const del = state === 'received' ? ord : state === 'partial' ? Math.round(ord * r.pick([0.25, 0.5, 0.6])) : 0;
+      mrpPOs.push({ date: ymd(now - r.int(1, 40) * DAY), item: it.item, desc: it.desc, vendor: it.vendor, po: `00${r.int(30000, 39999)}`, ord, price: r.round(0.3 + r.next() * 9, 2), del_date: state === 'open' ? null : ymd(now - r.int(0, 10) * DAY), del, status: state === 'received' ? 'Received' : state === 'partial' ? 'Partial' : null });
+    }
+  }
+  const mrpSavedDaysAgo = r.int(0, 3);
+
+  // ── Documents in the file library (fictional SOP passages, random numbers) ──
+  const approve = r.pick([300, 500, 750, 1000]);
+  const buffer = r.pick([10, 15, 20, 30]);
+  const rowsPerForm = r.pick([6, 8, 10]);
+  const docs = [
+    { file: 'DEMO-Purchasing-SOP.docx', topic: 'po', text: `DEMO 采购流程（虚构）：下 PO 前先在 PO Log 取号，并把号码登记到 MRP 表的 PO 页。采购申请单金额 ${approve} 美元以下由采购主管审批；${approve} 美元及以上还需要运营经理审批。审批通过后才能在系统里建 PO，并把 PO 的 PDF 发给供应商，同时抄送主管。` },
+    { file: 'DEMO-Disposal-Procedure.pdf', topic: 'disposal', text: `DEMO 报废流程（虚构）：过期原料先联系供应商申请延长保质期，供应商通常要求寄小样检测；不能延期的才报废。报废单每页 ${rowsPerForm} 行，最后一页写合计金额；打印后先由 QC 签字，再交各部门批准。` },
+    { file: 'DEMO-Formula-Costing.xlsx', topic: 'costing', text: `DEMO 配方报价（虚构）：复制最新的成本表，粘贴物料号、描述和每批用量；描述要和系统里的名称一致，否则取不到价格。核对用量合计等于批量、成本占比合计 100%。报价在总成本上加 ${buffer}% 缓冲。` },
+    { file: 'DEMO-Weekly-Planning.docx', topic: 'weekly', text: 'DEMO 每周用料计算（虚构）：每周从生产计划表复制物料号和实际数量，去重后用 SUMIF 汇总，粘贴到周用料表。以仓库数量为准，不要用混料间的数量；仓库库存接近本周用量时要提前下 PO，一般按 2 到 3 个月的用量订货。' },
+  ];
+
   // Some worlds are big, to train "only 40 of N shown".
   if (r.next() < 0.12) {
     const p = products[0];
@@ -122,7 +153,7 @@ export function makeWorld(seed, now = Date.now()) {
   const firstPass = Math.round(firstCount * passRate);
   return {
     seed, now, products, workOrders, carts, pending, holds, fails, passes, passedToday, failedToday,
-    reportDate, daily, materials, lots, receipts,
+    now, reportDate, daily, materials, lots, receipts, mrpItems, mrpPOs, mrpSavedDaysAgo, docs, docFacts: { approve, buffer, rowsPerForm },
     longestWait: r.int(10, 240),
     exitDays: Array.from({ length: 14 }, (_, i) => ({ date: ymd(now + i * DAY), carts: r.int(0, 14) })),
     overdue: r.int(0, 4),

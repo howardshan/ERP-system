@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 export const MAX_TEXT_CHARS = 300_000;
 
 // ── zip ─────────────────────────────────────────────────────────────────────
-function readZip(buf) {
+export function readZip(buf) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66_000); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
@@ -53,7 +53,7 @@ function readZip(buf) {
 }
 
 // ── XML helpers ─────────────────────────────────────────────────────────────
-const decode = (s) => s
+export const decode = (s) => s
   .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
   .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');

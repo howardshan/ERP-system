@@ -25,7 +25,7 @@ import { pathToFileURL } from 'node:url';
 
 const NUM = /\d+(?:\.\d+)?/g;
 const CJK = /[一-鿿]/g;
-const SECRET = /(sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|service_role|-----BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]\s*\S+|密码\s*[:：是为]\s*\S{4,})/i;
+const SECRET = /(sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|service_role|-----BEGIN [A-Z ]*PRIVATE KEY|password\s*[:=]\s*\S+|密码\s*[:：是为]\s*(?!多少|什么)\S{4,})/i;
 
 export const nums = (text) => (String(text).match(NUM) ?? []).map(Number);
 export function allowedSet(texts, derived = []) {

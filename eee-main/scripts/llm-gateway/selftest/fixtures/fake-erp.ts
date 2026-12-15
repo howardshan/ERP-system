@@ -38,6 +38,33 @@ export async function listExpiring() { calls.push('wh:expiring'); return []; }
 export async function listTransactions() { calls.push('wh:tx'); return []; }
 export async function listGoodsReceipts() { calls.push('wh:grn'); return []; }
 export async function listLots() { calls.push('wh:lots'); return []; }
+// agentGatewayApi → the REAL MRP reader (mrp.mjs) on a FAKE workbook, and a fake document search
+import { MrpBook } from '../../mrp.mjs';
+import { makeFakeMrp } from './fake-mrp.mjs';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as pjoin } from 'node:path';
+let mrpBook: MrpBook | null = null;
+function book() {
+  if (!mrpBook) { const p = pjoin(tmpdir(), `erp-fake-mrp-${process.pid}.xlsx`); writeFileSync(p, makeFakeMrp()); mrpBook = new MrpBook(p); }
+  return mrpBook;
+}
+export async function mrpQuery(kind: string, params: { q?: string; months?: number } = {}) {
+  calls.push(`mrp:${kind}:${params.q ?? params.months ?? ''}`);
+  const b = book();
+  return kind === 'items' ? b.itemStatus(params.q) : kind === 'low-stock' ? b.lowStock(params.months) : kind === 'open-pos' ? b.openPOs(params.q) : b.vendorInfo(params.q);
+}
+const FAKE_PASSAGES = [
+  { file: 'FAKE-质量手册.docx', text: 'FAKE-001 测试咬胶：水活性上限 0.65，标准烘干 24 小时。每 3 车取 1 个样。失败批次先复测一次，再失败则返烘 6 小时。' },
+  { file: 'FAKE-采购SOP.docx', text: 'FAKE 采购流程（虚构）：下单前先在 PO Log 取号；FAKE 采购申请单金额 500 美元以下由 FAKE 主管 A 审批，500 美元以上还需 FAKE 经理 B 审批。' },
+];
+export async function searchDocuments(q: string) {
+  calls.push('docs:' + q);
+  const words = String(q).toLowerCase().match(/[a-z0-9.\-]{2,}|[\u4e00-\u9fff]{2}/g) ?? [];
+  const results = FAKE_PASSAGES.map(p => ({ ...p, score: words.filter(w => p.text.toLowerCase().includes(w)).length }))
+    .filter(p => p.score > 0).sort((a, b) => b.score - a.score).map(p => ({ file: p.file, score: Math.min(0.9, 0.5 + p.score * 0.05), text: p.text }));
+  return { total: results.length, documents_indexed: FAKE_PASSAGES.length, results };
+}
 // ollamaApi → this computer's Ollama, with the real public profile + the FAKE private profile
 import { AgentProfile, withProfile } from '../../agent.mjs';
 const profile = new AgentProfile(process.env.SELFTEST_PUBLIC_PROFILE!, process.env.SELFTEST_FAKE_AGENT!);

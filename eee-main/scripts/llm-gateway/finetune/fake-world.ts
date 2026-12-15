@@ -153,6 +153,40 @@ export async function listTransactions() { guard('listTransactions'); return [];
 export async function listGoodsReceipts() { guard('listGoodsReceipts'); return W().receipts; }
 export async function listLots() { guard('listLots'); return W().lots.map((l: any) => ({ lot_number: l.lot, item_sku: l.m.sku, item_name: l.m.name, status: l.status, expiry_date: l.expiry })); }
 
+// ── agentGatewayApi → the REAL MRP reader over the world's fake workbook ────
+import { MrpBook } from '../mrp.mjs';
+const serial = (ymd: string) => Math.round(Date.parse(ymd + 'T00:00:00Z') / 86_400_000 + 25569);
+const books = new WeakMap<object, MrpBook>();
+function mrpBook(): MrpBook {
+  const w = W();
+  let b = books.get(w);
+  if (!b) {
+    const mrp = [[null, w.now ? new Date(w.now).toISOString().slice(0, 10) : null], [null, 'Item#', 'Desc', 'MOH', 'Last Month Usage', 'Last 3 Month Usage Ave', 'Current Inv', 'Incoming PO', 'Beginning Inv'],
+      ...w.mrpItems.map((x: any) => [null, x.item, x.desc, x.moh, x.last, x.avg, x.cur, x.incoming, x.cur])];
+    const po = [['Date', 'Item', 'Desc', 'Vendor Name', 'PO#', 'Ord Qty', 'Unit Price', 'Total $', 'Dates', 'Del Qty', 'Status', 'Remaining'],
+      ...w.mrpPOs.map((p: any) => [serial(p.date), p.item, p.desc, p.vendor, p.po, p.ord, p.price, Math.round(p.ord * p.price * 100) / 100, p.del_date ? serial(p.del_date) : '', p.del, p.status ?? '', p.ord - p.del])];
+    const ven = [['Item', 'Ingredient', 'Vendor', 'Contact Email', 'Lead Time', 'MOQ'],
+      ...w.mrpItems.map((x: any) => [x.item, x.desc, x.vendor, `buyer@${x.vendor.toLowerCase().replace(/\W+/g, '')}.example`, x.lead, x.moq])];
+    b = MrpBook.fromSheets([{ name: 'MRP', rows: mrp }, { name: 'PO', rows: po }, { name: 'Vendor Information', rows: ven }], (w.now ?? Date.now()) - (w.mrpSavedDaysAgo ?? 0) * 86_400_000);
+    books.set(w, b);
+  }
+  return b;
+}
+export async function mrpQuery(kind: string, params: { q?: string; months?: number } = {}) {
+  guard('mrpQuery');
+  const b = mrpBook();
+  return kind === 'items' ? b.itemStatus(params.q) : kind === 'low-stock' ? b.lowStock(params.months) : kind === 'open-pos' ? b.openPOs(params.q) : b.vendorInfo(params.q);
+}
+// Document search: word overlap over the world's fictional SOP passages.
+export async function searchDocuments(q: string, k = 5) {
+  guard('searchDocuments');
+  const words = String(q).toLowerCase().match(/[a-z0-9#.\-]{2,}|[\u4e00-\u9fff]{2}/g) ?? [];
+  const results = W().docs.map((d: any) => ({ d, n: words.filter((x: string) => d.text.toLowerCase().includes(x)).length }))
+    .filter((x: any) => x.n > 0).sort((a: any, b: any) => b.n - a.n).slice(0, k)
+    .map((x: any) => ({ file: x.d.file, score: Math.min(0.92, 0.45 + x.n * 0.05), text: x.d.text }));
+  return { total: results.length, documents_indexed: W().docs.length, results };
+}
+
 // ── ollamaApi → set by compare.mjs (globalThis.__FT_CHAT) ───────────────────
 export async function ollamaChat(messages: unknown[], opts: { tools?: unknown[] } = {}) {
   const chat = (globalThis as any).__FT_CHAT;

@@ -13,6 +13,8 @@
     "agent:review-docs": "node scripts/llm-gateway/review-docs.mjs",
     "agent:register-files": "node scripts/llm-gateway/register-files.mjs",
     "agent:selftest": "node scripts/llm-gateway/selftest/run.mjs",
+    "agent:index-docs": "node scripts/llm-gateway/index-docs.mjs",
+    "agent:mrp-check": "node scripts/llm-gateway/mrp-check.mjs",
     "agent:ft-make": "node scripts/llm-gateway/finetune/make-dataset.mjs",
     "agent:ft-check": "node scripts/llm-gateway/finetune/check-dataset.mjs",
     "agent:ft-compare": "node scripts/llm-gateway/finetune/compare.mjs",

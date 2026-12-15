@@ -19,6 +19,8 @@
  *                        (localhost / 127.0.0.1 / tauri:// are always allowed)
  *   ERP_UPLOAD_DIR       where uploaded files are kept (default C:\ERP-Uploads)
  *   ERP_AGENT_DIR        private agent profile (COMPANY.md, MEMORY.md; default C:\ERP-Agent)
+ *   MRP_FILE             path of the purchasing MRP workbook (.xlsx / .xlsm), read-only
+ *   EMBED_MODEL          embedding model for document search (default bge-m3)
  *
  * Agent profile: agent chats (messages[0] is a system message) get the profile
  * from agent.mjs prepended to that system message. Cloud models ("...cloud")
@@ -30,6 +32,13 @@
  *   GET  /files/<id>       download        needs documents · view
  * There is no delete / move endpoint on purpose.
  *
+ * Purchasing MRP workbook, read-only (needs ai_agent · use; mrp.mjs, MRP_FILE):
+ *   GET  /mrp/items?q=   /mrp/low-stock?months=   /mrp/open-pos?q=   /mrp/vendors?q=   /mrp/status
+ *
+ * Document search (needs documents · view; docindex.mjs — index kept in ERP_AGENT_DIR):
+ *   GET  /docs/search?q=…&k=5
+ * The index is brought up to date at start-up and after every upload.
+ *
  * Self-test (needs ai_agent · use; FAKE data only, see selftest/SELFTEST.md):
  *   GET  /selftest              the steps (parsed from SELFTEST.md) + the last run
  *   POST /selftest/run[?step=n] start a run (409 if one is running)
@@ -39,6 +48,8 @@ import http from 'node:http';
 import { FileStore, ALLOWED_EXTENSIONS, MAX_FILE_BYTES } from './files.mjs';
 import { AgentProfile, isCloudModel, withProfile } from './agent.mjs';
 import { SelfTestRunner } from './selftest/run.mjs';
+import { MrpBook } from './mrp.mjs';
+import { DocIndex, indexLibrary } from './docindex.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -154,6 +165,18 @@ await files.init();
 const profile = new AgentProfile(join(here, 'agent'), AGENT_DIR);
 profile.init();
 const selftest = new SelfTestRunner();
+const mrp = new MrpBook(env('MRP_FILE'));
+const docIndex = new DocIndex(AGENT_DIR, OLLAMA);
+
+// Keep the search index current: one run at a time, re-run once if asked meanwhile.
+let indexing = null, indexAgain = false;
+function refreshIndex(reason) {
+  if (indexing) { indexAgain = true; return; }
+  indexing = indexLibrary({ uploadDir: UPLOAD_DIR, agentDir: AGENT_DIR, ollama: OLLAMA })
+    .then(c => console.log(`${new Date().toISOString()} doc index (${reason}): files ${c.files}, new ${c.indexed}, unchanged ${c.cached}, unreadable ${c.unreadable}, chunks ${c.chunks}`))
+    .catch(e => console.log(`${new Date().toISOString()} doc index failed: ${e.message}`))
+    .finally(() => { indexing = null; if (indexAgain) { indexAgain = false; refreshIndex('queued'); } });
+}
 
 function routePermission(method, path) {
   const ollama = OLLAMA_ROUTES.get(`${method} ${path}`);
@@ -162,6 +185,8 @@ function routePermission(method, path) {
   if (path === '/files' && method === 'POST') return { kind: 'files-upload', perm: 'documents.upload' };
   if (path.startsWith('/files/') && method === 'GET') return { kind: 'files-get', perm: 'documents.view' };
   if (path === '/selftest' && method === 'GET') return { kind: 'selftest-get', perm: 'ai_agent.use' };
+  if (method === 'GET' && ['/mrp/items', '/mrp/low-stock', '/mrp/open-pos', '/mrp/vendors', '/mrp/status'].includes(path)) return { kind: 'mrp', perm: 'ai_agent.use' };
+  if (path === '/docs/search' && method === 'GET') return { kind: 'docs-search', perm: 'documents.view' };
   if (path === '/selftest/run' && method === 'POST') return { kind: 'selftest-run', perm: 'ai_agent.use' };
   return null;
 }
@@ -246,8 +271,19 @@ const server = http.createServer(async (req, res) => {
         const meta = await files.save(req, { name, mime: req.headers['content-type'], uploadedBy: who.name });
         console.log(`${new Date().toISOString()} upload ${who.name} ${meta.kind} ${meta.size}B`);
         const { path: _p, ...pub } = meta;
+        refreshIndex('upload');
         return send(res, 201, pub);
       }
+      case 'mrp': {
+        const q = reqUrl.searchParams.get('q') || '';
+        const out = path === '/mrp/items' ? mrp.itemStatus(q)
+          : path === '/mrp/low-stock' ? mrp.lowStock(reqUrl.searchParams.get('months'))
+            : path === '/mrp/open-pos' ? mrp.openPOs(q)
+              : path === '/mrp/vendors' ? mrp.vendorInfo(q) : mrp.status();
+        return send(res, 200, out);
+      }
+      case 'docs-search':
+        return send(res, 200, await docIndex.search(reqUrl.searchParams.get('q'), reqUrl.searchParams.get('k')));
       case 'selftest-get':
         return send(res, 200, selftest.snapshot());
       case 'selftest-run': {
@@ -281,4 +317,6 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`File library: ${UPLOAD_DIR}`);
   console.log(`Agent profile: ${join(here, 'agent')} + ${AGENT_DIR}`);
   console.log(`Extra allowed origins: ${EXTRA_ORIGINS.join(', ') || '(none)'}`);
+  console.log(`MRP workbook: ${env('MRP_FILE') ? 'set' : 'not set (MRP_FILE)'}`);
+  setTimeout(() => refreshIndex('start-up'), 20_000);
 });

@@ -17,6 +17,7 @@ import { getInventorySummary, getAvailableCarts, getSkusWithStock } from './pkgA
 import { listWorkOrders, type WorkOrderStatus } from './productionWorkOrderApi';
 import { listDailyReports, type Shift } from './productionRunApi';
 import type { OllamaToolDef } from './ollamaApi';
+import { mrpQuery, searchDocuments } from './agentGatewayApi';
 
 export const MAX_ROWS = 40;
 
@@ -275,3 +276,47 @@ export const PROCESS_TOOLS: Tool[] = [
     },
   },
 ];
+
+// ── Purchasing (MRP workbook) and documents — served by the model host ───────
+// The MRP workbook is the purchasing team's Excel file, read-only on the model
+// host; results carry `as_of` (when the workbook was last saved).
+export const GATEWAY_TOOLS: Tool[] = [
+  {
+    def: def('mrp_item_status',
+      'Purchasing MRP for raw materials, from the MRP workbook: last month usage, 3-month average usage, current inventory, incoming PO quantity, months of stock (computed), and vendors with lead time and MOQ. Use for "how much X do we use / have / is it enough / who supplies X".',
+      { query: { type: 'string', description: 'Part of the item number or description. Empty = all items.' } }),
+    run: async (a) => mrpQuery('items', { q: str(a.query) }),
+  },
+  {
+    def: def('mrp_low_stock',
+      'Raw materials whose current inventory plus incoming POs covers fewer than N months of average use (from the MRP workbook), lowest first, with vendor lead time and MOQ. Use for "what do we need to order / what is running low".',
+      { months: { type: 'number', description: 'Coverage threshold in months, default 2.' } }),
+    run: async (a) => mrpQuery('low-stock', { months: num(a.months, 2) }),
+  },
+  {
+    def: def('open_purchase_orders',
+      'Purchase order lines not fully received yet (PO log in the MRP workbook): PO number, item, vendor, order date, ordered / delivered / remaining quantity, unit price, status.',
+      { query: { type: 'string', description: 'Optional part of item, description, vendor or PO number.' } }),
+    run: async (a) => mrpQuery('open-pos', { q: str(a.query) }),
+  },
+  {
+    def: def('vendor_info',
+      'Vendors per ingredient from the MRP workbook vendor sheet: vendor name, lead time, MOQ (no contact details).',
+      { query: { type: 'string', description: 'Part of item number, ingredient or vendor name.' } }),
+    run: async (a) => mrpQuery('vendors', { q: str(a.query) }),
+  },
+  {
+    def: def('search_documents',
+      'Search the company file library (SOPs, procedures, specs, meeting notes, training recordings turned into text). Returns the most relevant passages with their file names. Use for "how do we do X / what is the procedure / what does the SOP say".',
+      {
+        query: { type: 'string', description: 'What to look for, in the words a document would use.' },
+        k: { type: 'number', description: 'How many passages, default 5, max 8.' },
+      }),
+    run: async (a) => {
+      const q = str(a.query);
+      if (!q) return { error: 'query is required' };
+      return searchDocuments(q, num(a.k, 5));
+    },
+  },
+];
+

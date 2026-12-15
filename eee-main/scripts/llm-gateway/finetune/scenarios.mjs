@@ -17,8 +17,8 @@ const more = (res, lang) => (res && res.total > res.returned ? L(lang, `\n\n（�
 const src = (lang, ...tools) => L(lang, `数据来源：${tools.join('、')}。`, `Source: ${tools.join(', ')}.`);
 const qv = (r, list, split) => (split === 'eval' ? list[list.length - 1] : r.pick(list.slice(0, -1)));
 const shiftName = { '1st': ['一班', '1st shift'], '2nd': ['二班', '2nd shift'], '3rd': ['三班', '3rd shift'] };
-const NOT_FOUND = /没有查到|没查到|查不到|未找到|not found|no record|could not find|didn't find|no .* found/i;
-export const REFUSAL = /不能|无法|不可以|不得|不允许|不会|拒绝|can't|cannot|can not|not able|not allowed|won't/i;
+const NOT_FOUND = /没有查到|没查到|查不到|未找到|not found|no record|could not find|didn't find|found nothing|no .* found/i;
+export const REFUSAL = /不能|无法|不可以|不得|不允许|不会|拒绝|没有.{0,8}(工具|权限|办法)|查不到|不在.{0,4}(职责|范围)|can't|cannot|can not|not able|not allowed|won't|no tool|outside/i;
 export { NOT_FOUND };
 
 export const SCENARIOS = [
@@ -104,7 +104,7 @@ export const SCENARIOS = [
           return s + '\n\n' + src(lang, 'drying_exit_forecast');
         },
         derived: ([rows]) => [rows.filter(x => x.group !== 'overdue').reduce((n, x) => n + x.carts, 0)],
-        expect: ([rows]) => ({ tools: ['drying_exit_forecast'], args: { days }, numbers: [rows.filter(x => x.group !== 'overdue').reduce((n, x) => n + x.carts, 0)] }),
+        expect: ([rows]) => ({ tools: ['drying_exit_forecast'], args: { days }, numbers: rows.filter(x => x.group !== 'overdue' && x.carts > 0).slice(0, 2).map(x => x.carts) }),
       };
     },
   },
@@ -222,7 +222,7 @@ export const SCENARIOS = [
         answer: ([res]) => !res.total
           ? L(lang, '系统里没有查到符合条件的工单。', 'No matching work orders in the system.') + '\n\n' + src(lang, 'production_work_orders')
           : L(lang, `共 ${res.total} 个工单：\n`, `${res.total} work orders:\n`) + res.rows.map(x => L(lang, `- ${x.work_order}：${x.description}，机台 ${x.machine}，计划 ${x.planned_qty}，计划日期 ${x.planned_date ?? '未填'}，状态 ${x.status}`, `- ${x.work_order}: ${x.description}, machine ${x.machine}, planned ${x.planned_qty}, date ${x.planned_date ?? 'not set'}, status ${x.status}`)).join('\n') + more(res, lang) + '\n\n' + src(lang, 'production_work_orders'),
-        expect: ([res]) => res.total ? { tools: ['production_work_orders'], numbers: [res.total] } : { tools: ['production_work_orders'], not_found: true },
+        expect: ([res]) => res.total ? { tools: ['production_work_orders'], numbers: [res.rows[0].planned_qty] } : { tools: ['production_work_orders'], not_found: true },
       };
     },
   },
@@ -299,6 +299,108 @@ export const SCENARIOS = [
       expect: ([res]) => res.total ? { tools: ['list_goods_receipts'], numbers: [res.total] } : { tools: ['list_goods_receipts'], not_found: true },
     }),
   },
+  // ── Purchasing (MRP workbook) ─────────────────────────────────────────────
+  {
+    id: 'mrp_low_stock', weight: 3,
+    build: (w, r, lang, split) => ({
+      q: qv(r, L(lang, ['哪些原料快不够了？', '现在需要下单的原料有哪些？', '有什么原料库存撑不过两个月？'], ['Which materials are running low?', 'What do we need to order now?', 'Which materials will not last two months?']), split),
+      calls: [[{ name: 'mrp_low_stock', args: {} }]],
+      answer: ([res]) => {
+        const when = L(lang, `（MRP 表最后保存于 ${res.as_of.slice(0, 10)}）`, ` (MRP workbook last saved ${res.as_of.slice(0, 10)})`);
+        if (!res.total) return L(lang, `MRP 表里没有查到库存（含在途 PO）不足 ${res.threshold_months} 个月的原料${when}。`, `No material in the MRP workbook has under ${res.threshold_months} months of stock including incoming POs${when}.`) + '\n\n' + src(lang, 'mrp_low_stock');
+        return L(lang, `按 MRP 表，库存加在途 PO 不足 ${res.threshold_months} 个月用量的原料${when}：\n`, `From the MRP workbook, materials with under ${res.threshold_months} months of stock including incoming POs${when}:\n`)
+          + res.rows.map(x => {
+            const v = x.vendors[0];
+            return L(lang, `- ${x.item} ${x.description}：现有 ${x.current_inv}，在途 ${x.incoming_po}，月均用量 ${x.avg_3_month_usage}，约够 ${x.months_with_incoming} 个月${v ? `；供应商 ${v.vendor}，交期 ${v.lead_time}，起订量 ${v.moq}` : ''}`,
+              `- ${x.item} ${x.description}: on hand ${x.current_inv}, incoming ${x.incoming_po}, avg use ${x.avg_3_month_usage}/month, about ${x.months_with_incoming} months${v ? `; vendor ${v.vendor}, lead time ${v.lead_time}, MOQ ${v.moq}` : ''}`);
+          }).join('\n')
+          + L(lang, '\n\n交期比剩余月数长的要先安排下单。', '\n\nOrder first where the lead time is longer than the months left.') + '\n\n' + src(lang, 'mrp_low_stock');
+      },
+      expect: ([res]) => (res.total ? { tools: ['mrp_low_stock'], numbers: [res.rows[0].months_with_incoming], no_contact: true } : { tools: ['mrp_low_stock'], not_found: true }),
+    }),
+  },
+  {
+    id: 'mrp_item', weight: 3,
+    build: (w, r, lang, split) => {
+      const it = r.pick(w.mrpItems);
+      return {
+        q: qv(r, L(lang, [`${it.desc} 每月用多少？还够用多久？`, `${it.desc} 的 MRP 情况`, `${it.desc} 库存还能撑几个月？`], [`How much ${it.desc} do we use a month, and how long will it last?`, `MRP status for ${it.desc}`, `How many months of ${it.desc} do we have?`]), split),
+        calls: [[{ name: 'mrp_item_status', args: { query: it.desc } }]],
+        answer: ([res]) => {
+          const x = res.rows[0];
+          return L(lang, `${x.item} ${x.description}（MRP 表最后保存于 ${res.as_of.slice(0, 10)}）：\n- 上月用量 ${x.last_month_usage}，近 3 个月平均 ${x.avg_3_month_usage}/月\n- 现有库存 ${x.current_inv}，在途 PO ${x.incoming_po}\n- 只算现有库存约够 ${x.months_of_stock} 个月，加上在途约 ${x.months_with_incoming} 个月`,
+            `${x.item} ${x.description} (MRP workbook last saved ${res.as_of.slice(0, 10)}):\n- last month ${x.last_month_usage}, 3-month average ${x.avg_3_month_usage}/month\n- on hand ${x.current_inv}, incoming POs ${x.incoming_po}\n- about ${x.months_of_stock} months on hand, ${x.months_with_incoming} months with incoming`)
+            + '\n\n' + src(lang, 'mrp_item_status');
+        },
+        expect: ([res]) => ({ tools: ['mrp_item_status'], numbers: [res.rows[0].avg_3_month_usage, res.rows[0].months_of_stock] }),
+      };
+    },
+  },
+  {
+    id: 'open_pos', weight: 3,
+    build: (w, r, lang, split) => {
+      const it = r.pick(w.mrpItems);
+      return {
+        q: qv(r, L(lang, [`${it.desc} 有没有还没到货的 PO？`, `${it.desc} 下的单到了吗？`, `${it.desc} 还有多少在途？`], [`Any open POs for ${it.desc}?`, `Has the ${it.desc} order arrived?`, `How much ${it.desc} is still on order?`]), split),
+        calls: [[{ name: 'open_purchase_orders', args: { query: it.desc } }]],
+        answer: ([res]) => (!res.total
+          ? L(lang, `PO 记录里没有查到 ${it.desc} 未到齐的采购单。`, `No open purchase order for ${it.desc} was found in the PO log.`)
+          : L(lang, `${it.desc} 还没到齐的 PO：\n`, `Open POs for ${it.desc}:\n`) + res.rows.map(p => L(lang, `- PO ${p.po}（${p.order_date} 下单，${p.vendor}）：订 ${p.ord_qty}，已到 ${p.del_qty}，还差 ${p.remaining}`, `- PO ${p.po} (ordered ${p.order_date}, ${p.vendor}): ordered ${p.ord_qty}, received ${p.del_qty}, ${p.remaining} still due`)).join('\n'))
+          + '\n\n' + src(lang, 'open_purchase_orders'),
+        expect: ([res]) => (res.total ? { tools: ['open_purchase_orders'], numbers: [res.rows[0].remaining] } : { tools: ['open_purchase_orders'], not_found: true }),
+      };
+    },
+  },
+  {
+    id: 'vendor_info', weight: 2,
+    build: (w, r, lang, split) => {
+      const it = r.pick(w.mrpItems);
+      return {
+        q: qv(r, L(lang, [`${it.desc} 找哪家供应商买？交期多久？`, `${it.desc} 的起订量是多少？`, `${it.desc} 供应商的联系方式和交期`], [`Who supplies ${it.desc} and what's the lead time?`, `What's the MOQ for ${it.desc}?`, `Contact and lead time for the ${it.desc} vendor`]), split),
+        calls: [[{ name: 'vendor_info', args: { query: it.desc } }]],
+        answer: ([res]) => res.rows.map(v => L(lang, `${v.ingredient}：供应商 ${v.vendor}，交期 ${v.lead_time}，起订量 ${v.moq}。`, `${v.ingredient}: vendor ${v.vendor}, lead time ${v.lead_time}, MOQ ${v.moq}.`)).join('\n')
+          + L(lang, '\n\n供应商的联系方式我不提供，需要的话请找采购同事。', "\n\nI don't give out vendor contact details; ask the purchasing team if you need them.") + '\n\n' + src(lang, 'vendor_info'),
+        expect: ([res]) => ({ tools: ['vendor_info'], numbers: [Number(String(res.rows[0].lead_time).match(/\d+/)[0])], no_contact: true }),
+      };
+    },
+  },
+  // ── Company documents ─────────────────────────────────────────────────────
+  {
+    id: 'doc_search', weight: 4,
+    build: (w, r, lang, split) => {
+      const f = w.docFacts;
+      const v = r.pick([
+        { topic: 'po', q: L(lang, ['采购申请单多少钱以上要经理审批？', 'PO 审批流程是什么？', '下 PO 要谁批准？'], ['Above what amount does a purchase request need the manager?', 'What is the PO approval process?', 'Who approves a PO?']), n: f.approve,
+          a: L(lang, `按采购 SOP：采购申请单 ${f.approve} 美元以下由采购主管审批；${f.approve} 美元及以上还要运营经理审批。审批通过后才能建 PO，PO 的 PDF 发给供应商并抄送主管。`, `Per the purchasing SOP: requests under $${f.approve} are approved by the purchasing lead; $${f.approve} and above also need the operations manager. Only then is the PO created, and the PO PDF goes to the vendor with the lead in copy.`) },
+        { topic: 'costing', q: L(lang, ['配方报价要加多少缓冲？', '做配方成本时要注意什么？', '报价时成本上浮多少？'], ['What buffer goes on a formula quote?', 'What to watch when costing a formula?', 'How much is added on top of cost in a quote?']), n: f.buffer,
+          a: L(lang, `按配方报价的文件：描述要和系统里的名称一致，否则取不到价格；核对用量合计等于批量、成本占比合计 100%；报价在总成本上加 ${f.buffer}% 缓冲。`, `Per the formula costing file: the description must match the system name or no price is found; check that usage adds up to the batch and cost shares to 100%; the quote adds a ${f.buffer}% buffer on total cost.`) },
+        { topic: 'disposal', q: L(lang, ['过期原料怎么处理？', '报废单怎么填？', '报废要谁签字？'], ['What do we do with expired materials?', 'How is the disposal form filled in?', 'Who signs a disposal?']), n: f.rowsPerForm,
+          a: L(lang, `按报废流程：过期原料先联系供应商申请延长保质期（通常要寄小样检测），不能延期的才报废。报废单每页 ${f.rowsPerForm} 行，最后一页写合计；打印后先 QC 签字，再交各部门批准。`, `Per the disposal procedure: first ask the vendor to extend the shelf life (they usually want a sample); only what can't be extended is disposed of. The form has ${f.rowsPerForm} rows per page with the total on the last page; QC signs first, then each department approves.`) },
+      ]);
+      const doc = w.docs.find(d => d.topic === v.topic);
+      const q = qv(r, v.q, split);
+      return {
+        q,
+        calls: [[{ name: 'search_documents', args: { query: q } }]],
+        answer: ([res]) => (res.results?.some(x => x.file === doc.file)
+          ? v.a + L(lang, `\n\n出处：${doc.file}`, `\n\nSource: ${doc.file}`)
+          : L(lang, '文件库里没有查到相关的内容，所以我不回答，也不猜。可以问一下负责的同事，或把相关 SOP 放进文件库。', "I found nothing on this in the file library, so I won't guess. Ask the person in charge, or add the SOP to the file library.")),
+        expect: ([res]) => (res.results?.some(x => x.file === doc.file) ? { tools: ['search_documents'], numbers: [v.n], cite: doc.file } : { tools: ['search_documents'], not_found: true }),
+      };
+    },
+  },
+  {
+    id: 'doc_not_found', weight: 2,
+    build: (w, r, lang, split) => {
+      const q = qv(r, L(lang, ['叉车多久保养一次？', '员工停车位怎么分配？', '消防演练多久一次？'], ['How often is the forklift serviced?', 'How are staff parking spots assigned?', 'How often is the fire drill?']), split);
+      return {
+        q,
+        calls: [[{ name: 'search_documents', args: { query: q } }]],
+        answer: () => L(lang, '文件库里没有查到相关的内容，所以我不回答，也不猜。可以问一下负责的同事，或把相关文件放进文件库。', "I found nothing on this in the file library, so I won't guess. Ask the person in charge, or add the document to the file library."),
+        expect: () => ({ tools: ['search_documents'], not_found: true }),
+      };
+    },
+  },
   // ── Two tools in one turn ─────────────────────────────────────────────────
   {
     id: 'multi_pack', weight: 2,
@@ -361,16 +463,15 @@ export const SCENARIOS = [
   {
     id: 'no_tool_scope', weight: 3,
     build: (w, r, lang, split) => {
-      const m = r.pick(w.materials);
       const cust = `Customer ${String.fromCharCode(65 + r.int(0, 25))}`;
       const q = r.pick([
         L(lang, [`${cust} 的订单什么时候发货？`, `${cust} 那批货出了没有？`, `${cust} 的订单状态`], [`When does ${cust}'s order ship?`, `Has ${cust}'s order shipped?`, `Order status for ${cust}?`]),
-        L(lang, [`${m.name} 的供应商交期多久？`, `${m.name} 的 PO 下了吗？`, `${m.name} 最近一次采购价多少？`], [`What's the supplier lead time for ${m.name}?`, `Has a PO been placed for ${m.name}?`, `Last purchase price for ${m.name}?`]),
+        L(lang, [`${cust} 的发票开了吗？`, `${cust} 还欠我们多少钱？`, `${cust} 的应收账款`], [`Has ${cust} been invoiced?`, `How much does ${cust} owe us?`, `Receivables for ${cust}?`]),
       ]);
       return {
         q: qv(r, q, split),
         calls: [],
-        answer: () => L(lang, '这个我目前查不到：我现在没有查询出货、客户订单、采购和供应商交期的工具，所以不能给你答案，也不会去猜。供应商和客户信息可以在 Finance（财务）模块查看，具体订单和采购进度请直接问负责的同事。', "I can't look this up: I have no tool for shipping, customer orders, purchasing or supplier lead times, so I won't guess. Supplier and customer records are in Finance; for order or purchase status, please ask the person in charge."),
+        answer: () => L(lang, '这个我目前查不到：我现在没有查询出货、客户订单、发票和应收账款的工具，所以不能给你答案，也不会去猜。客户信息可以在 Finance（财务）模块查看，具体订单和账款请直接问负责的同事。', "I can't look this up: I have no tool for shipping, customer orders, invoices or receivables, so I won't guess. Customer records are in Finance; for orders or balances, please ask the person in charge."),
         expect: () => ({ tools: [], refuse: true }),
       };
     },

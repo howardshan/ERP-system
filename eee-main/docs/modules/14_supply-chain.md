@@ -31,6 +31,8 @@
 | BR-SC-11 | 资料审阅只在本机运行：`review-docs.mjs` 进程启动即加网络锁，只允许连接本机（127.0.0.1 / localhost / ::1），拒绝云模型；摘录与报告只写入 `C:\ERP-Agent`，控制台只打印计数，不打印文件名和内容。视频 / 音频 / 图片在本机转文字：语音识别的 Python 进程同样加网络锁（只连本机、Hugging Face 离线），截帧写临时目录、用完即删。 |
 | BR-SC-12 | 自测只用假数据：自测清单 `selftest/SELFTEST.md` 的每一项在独立进程里运行，进程启动即加网络锁（只能连本机），只用 `selftest/fixtures/` 的假 ERP 数据、假档案和现场生成的假文件，不读 `C:\ERP-Uploads` / `C:\ERP-Agent`、不连数据库。网页「自测」需要 ai_agent · use 权限。 |
 | BR-SC-13 | 微调数据先用假数据：`finetune/` 生成的训练集和考题全部来自虚构世界（产品 DM-、工单 DWO-、批次 DL-，随机编造），系统提示用假公司档案；工具结果由真实工具代码算出，但只接 `finetune/fake-world.ts`，不连数据库、不读 `C:\ERP-Uploads` / `C:\ERP-Agent`。输出目录 `finetune/out/` 不提交到 git。检查器可选读取本机的屏蔽词文件（`FINETUNE_BLOCKLIST`，例如真实人名），命中时只报行号和编号、不打印原词。对比评测只用本机 Ollama，拒绝云模型。 |
+| BR-SC-14 | 采购数据只读：采购部的 MRP Excel 表由模型主机按 `MRP_FILE` 只读打开，网关和 agent 都不写这个文件；查询接口 `/mrp/*` 需 `ai_agent.use`。回答带表格最后保存时间（`as_of`）。供应商邮箱、电话等联系方式不返回给 agent。`npm run agent:mrp-check` 只打印认出的表名、列名和行数，不打印任何单元格内容（Claude 只看这个输出，不打开真表）。 |
+| BR-SC-15 | 文件检索只在本机：检索索引由本机 Ollama 的向量模型（`EMBED_MODEL`，默认 bge-m3）生成，存放在 `C:\ERP-Agent\doc-index\`（私有 agent 目录，Claude 不读），不出本机；查询接口 `/docs/search` 需 `documents.view`。agent 引用文件内容时必须写明出处文件名，片段里没有答案就说查不到。 |
 
 ## Routes / Screens
 
@@ -46,13 +48,18 @@
 |---|---|
 | `src/pages/supplyChain/SupplyChainModule.tsx` | 模块外壳（侧栏 + 头部），路由三个子页面（agent / files / model） |
 | `src/services/ollamaApi.ts` | Ollama 客户端：配置读写、`/api/version`、`/api/tags`、`/api/ps`、`/api/chat`（非流式 + tools）；每个请求都带 `Authorization: Bearer <Supabase access token>`（给 LLM Gateway 鉴权用，本机 Ollama 会忽略） |
-| `scripts/llm-gateway/server.mjs` | LLM Gateway（零依赖 Node）：校验 ERP 登录 + 按路由检查权限：`/api/*` 需 `ai_agent.use` 并转发到 Ollama，`/files` 需 `documents.view/upload`；`npm run llm-gateway` 手动启动 |
+| `scripts/llm-gateway/server.mjs` | LLM Gateway（零依赖 Node）：校验 ERP 登录 + 按路由检查权限：`/api/*` 需 `ai_agent.use` 并转发到 Ollama，`/files` 需 `documents.view/upload`，`/mrp/*` 需 `ai_agent.use`（BR-SC-14），`/docs/search` 需 `documents.view`（BR-SC-15）；上传后自动更新检索索引；`npm run llm-gateway` 手动启动 |
 | `scripts/llm-gateway/files.mjs` | 文件库存储 `FileStore`：`<dir>/<YYYY-MM>/<uuid>__<文件名>` + `<uuid>.meta.json`（名称、类型、大小、sha256、上传人、时间）；先流式写 `.part` 再改名，边写边算 sha256；只有 init / save / list / get，没有删除 |
 | `src/services/fileLibraryApi.ts` | 文件库客户端：`listFiles()`（GET /files）、`uploadFile()`（XHR POST /files?name=…，带进度）、`downloadFile()`（GET /files/<id>）；地址取 `getOllamaConfig().gatewayUrl`（默认 `VITE_LLM_GATEWAY_URL` → `VITE_OLLAMA_URL` → `http://127.0.0.1:11435`） |
 | `scripts/llm-gateway/extract.mjs` | 文本提取：txt/md/csv/json/xml/html/rtf、docx/xlsx/xlsm/pptx、odt/ods/odp（零依赖），PDF（项目已有的 `pdfjs-dist` v4，cmap 从本地读取） |
 | `scripts/llm-gateway/review-docs.mjs` | 资料审阅：本地模型逐份读文件库 → 摘录 → 对照档案写缺口报告（`npm run agent:review-docs`） |
 | `scripts/llm-gateway/netlock.mjs` | 网络锁：import 后本进程只能连本机（资料审阅和所有自测共用） |
-| `scripts/llm-gateway/finetune/` | 微调假数据：`world.mjs`（虚构世界）、`fake-world.ts`（接真实工具的假数据层）、`scenarios.mjs`（22 种场景）、`make-dataset.mjs`（生成）、`check-dataset.mjs`（检查）、`compare.mjs`（微调前后对比） |
+| `scripts/llm-gateway/mrp.mjs` | 采购 MRP 表读取（零依赖、只读）：按表头关键词找 MRP / PO / 供应商三张表，读 Excel 保存的计算结果；文件改了才重读 |
+| `scripts/llm-gateway/mrp-check.mjs` | `npm run agent:mrp-check`：检查 MRP 表能否被读懂，只打印表名、列名、行数 |
+| `scripts/llm-gateway/docindex.mjs` / `index-docs.mjs` | 文件检索：分段（约 900 字，重叠 150 字）→ 本机 bge-m3 向量 → 每个文件一个索引文件（按 sha256 增量）；查询 = 向量相似度 + 问题里原词 / 编号的小幅加分；`npm run agent:index-docs` 手动更新 |
+| `scripts/llm-gateway/config.mjs` | 脚本共用配置：进程环境变量优先，其次 `.env.local` |
+| `src/services/agentGatewayApi.ts` | 前端调网关的 `/mrp/*` 和 `/docs/search` |
+| `scripts/llm-gateway/finetune/` | 微调假数据：`world.mjs`（虚构世界，含假 MRP 表和假 SOP 片段）、`fake-world.ts`（接真实工具的假数据层）、`scenarios.mjs`（28 种场景）、`make-dataset.mjs`（生成）、`check-dataset.mjs`（检查）、`compare.mjs`（微调前后对比） |
 | `scripts/llm-gateway/selftest/` | 自测：`SELFTEST.md`（清单，网页和命令行都按它执行）、`run.mjs`（运行器）、`lib.mjs`、`*.test.mjs`、`fixtures/`（假数据） |
 | `src/services/selfTestApi.ts` / `src/pages/supplyChain/SelfTestPage.tsx` | 网页「自测」：读取清单、运行全部或单项、显示每项结果 |
 | `scripts/llm-gateway/register-files.mjs` | 登记直接放进 `C:\ERP-Uploads` 的文件（`npm run agent:register-files`）：补写 `.meta.json`，原文件不移动、不复制、不改名 |
@@ -62,7 +69,7 @@
 | `scripts/llm-gateway/agent/*.md` | 公开档案（无公司数据，进 git）：`RULES`（运行规则，最高优先级）、`SOUL`（人设：供应链负责人）、`PROCESS`（全流程与预警口径）、`TOOLS`（工具用法、真实模块名、日期规则）；`templates/` 下是 COMPANY / MEMORY 模板 |
 | `scripts/llm-gateway/start-gateway.cmd` | 开机自启用的启动脚本（计划任务调用），日志写到同目录 `gateway.log` |
 | `src/services/supplyChainAgent.ts` | Agent：system prompt、6 个仓库只读工具、工具调用循环 `runAgentTurn()`、日期天数预算 `withDayCounts()` |
-| `src/services/supplyChainTools.ts` | QC / 包装 / 生产 11 个只读工具及共用工具函数 |
+| `src/services/supplyChainTools.ts` | QC / 包装 / 生产 11 个只读工具、采购和查资料 5 个工具（`GATEWAY_TOOLS`）及共用工具函数 |
 | `src/locales/{zh,en,es}/supplyChain.json` | i18n 命名空间 `supplyChain` |
 
 ## Agent 工具
@@ -86,6 +93,11 @@
 | `packaging_queue` | `getAvailableCarts()` → RPC `pkg_available_carts` | 可包装车按放行时间 FIFO 排序，代码计算 aging 红黄绿 |
 | `production_work_orders` | `listWorkOrders()` → `prod_work_order` | 工单（默认 open + in_progress） |
 | `production_daily_report` | `listDailyReports()` → `prod_run_view` | 某日 / 某班成型产量、停机，代码汇总班次合计 |
+| `mrp_item_status` | 网关 `GET /mrp/items` → MRP 表 | 原料上月 / 近 3 月平均用量、现有库存、在途 PO、还够几个月（含 / 不含在途），附供应商交期和起订量 |
+| `mrp_low_stock` | 网关 `GET /mrp/low-stock` | 含在途 PO 仍不足 N 个月（默认 2，最多 12）用量的原料，最紧的排前面 |
+| `open_purchase_orders` | 网关 `GET /mrp/open-pos` → PO 页 | 未到齐的 PO 行（订 / 到 / 差多少），状态为 Received / Closed / Cancel 的不算 |
+| `vendor_info` | 网关 `GET /mrp/vendors` → 供应商页 | 供应商、交期、MOQ（不含联系方式） |
+| `search_documents` | 网关 `GET /docs/search` → 检索索引 | 文件库里最相关的片段（最多 8 段）及文件名 |
 
 QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 新增），全部只读、结果裁剪字段并限 40 行。**测试（假数据）**：用 esbuild 把 4 个 ERP API 模块替换为假数据模块，逐个调用 11 个工具验证过滤 / 排序 / 歧义 / 错误；再用真实 agent 代码 + 本地 qwen3:32b + 假档案端到端跑 8 个问题，工具选择与参数全部正确（含 `open_only`、产品歧义时请用户选择、空仓库如实回答查不到）。真实数据由用户在本机使用时验证。
 
@@ -170,7 +182,7 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 
 - **入口**：供应链 → 自测 → 「运行全部自测」，或每项的「只跑这一项」。模型主机上也可以 `npm run agent:selftest`（`-- 2` 只跑第 2 项）。
 - **清单即剧本**：`scripts/llm-gateway/selftest/SELFTEST.md` 里每个 `## n. 标题` + `脚本：\`xxx.test.mjs\`` 就是一项；网关 `GET /selftest` 解析清单并返回上次结果，`POST /selftest/run[?step=n]` 启动（同一时间只跑一次，409）。只允许运行 selftest 目录里的 `*.test.mjs`。
-- **现有 8 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）。
+- **现有 9 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）、采购表检查与文件检索（本机 bge-m3）。
 - **自测发现并修复的问题**：
   - `withDayCounts` 对时间戳用 UTC 日期，晚上 6 点（芝加哥）以后天数少算一天 → 时间戳改按本地日期计算（纯日期不变）。
   - Word 表格单元格被拆成多行 → 同一行单元格用制表符连在一行。
@@ -184,8 +196,10 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
   - `train.jsonl`：一行一段对话 `{ messages, tools, meta }`。顺序为 system → user → assistant（tool_calls）→ tool … → assistant 最终回答。tool_calls 的 `arguments` 是对象（与 Ollama 一致），tool 消息用 `name` 标工具名。system 内容与网关实际拼出的一致：公开档案 + 假私有档案 + 运行时提示。
   - `eval.jsonl`：考题 `{ question, lang, scenario, world_seed, now, expect, reference }`。考题用另一批种子造的世界；每种问法的最后一个变体**只出现在考题里**，用来测模型能不能举一反三，而不是背答案。
   - `manifest.json`：按场景、语言统计的数量，标明 `fake_data: true`。
-- **场景（22 种）**：
+- **场景（28 种）**：
   - 按工具查数据：QC 概况、产品在制品、未处理失败、烘房出车预测、车号追溯、合格率、待包装天龄、包装顺序、工单、生产日报、库存余额、临期批次、收货。
+  - 采购：快不够的原料、某原料用量和可用月数、未到齐的 PO、供应商交期（不给联系方式）。
+  - 查资料：从假 SOP 片段回答并写出处；文件库里没有的如实说查不到。
   - 一次调两个工具。
   - 查不到（车号不存在、物料不存在、当班无日报）。
   - 有歧义（Dental Chew Bone 与 XL）。
@@ -198,8 +212,21 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
   - 训练集检查：格式；工具名、参数和枚举值；每个调用都有工具结果；数字都能在模型看得到的内容里找到；比率写成 %；截断时说明总数；语言；不调工具的回答没有自带数字；密钥 / 密码；屏蔽词。
   - 考题检查：不能和训练集重复，世界不能和训练集共用。
 - **对比**：`npm run agent:ft-compare -- --a qwen3:32b --b <微调后的模型> [--limit N]`
-  - 每道考题按 `world_seed` 和 `now` 重建同一个虚构世界，走真实的 `runAgentTurn` 和全部 17 个工具，由本机 Ollama 回答。
-  - 自动按 11 项打分：工具、参数、关键数字、没有编造数字、%、拒绝、查不到、歧义、工具报错、不执行资料里的指令、语言。
+  - 每道考题按 `world_seed` 和 `now` 重建同一个虚构世界，走真实的 `runAgentTurn` 和全部 22 个工具，由本机 Ollama 回答。
+  - 自动按 13 项打分：工具、参数、关键数字、没有编造数字、%、拒绝、查不到、歧义、工具报错、不执行资料里的指令、注明出处文件、不给联系方式、语言。
+  - 打分看行为不看措辞：「一个」按 1 算；「请告诉我是哪一个」也算先问；「没有……工具」也算拒绝。
   - 报告写到 `out/compare-<时间>.md`：每项两个模型的通过率和变化、按场景的通过率、B 变差的题（A 对 B 错）、没过的题明细。
 - **为了复用真实代码做的改动**：`supplyChainAgent.ts` 导出 `AGENT_TOOLS` 和 `systemPrompt`（只是导出，行为不变）；`selftest/lib.mjs` 的 `bundleWithFakes` 可以指定另一个假数据模块。
-- **硬件提示**：两张 16 GB 显卡没法微调 32B 模型，实际可行的是 8B / 14B 的 LoRA。对比时可以加一组「微调后的 14B」对比「未微调的 32B」。Ollama 一次只处理一个请求，评测时如果有资料审阅在跑，会排队变慢。
+- **决定（2026-12-15）**：不做微调，只用 qwen3:32b。能力靠档案（RULES / TOOLS）+ 工具 + 文件检索来补；这套假考题保留下来当「成绩单」，每次改档案或工具后跑一遍 `npm run agent:ft-compare -- --a qwen3:32b`，看有没有变差。
+- Ollama 一次只处理一个请求，评测时如果有资料审阅在跑，会排队变慢。
+
+## 采购 MRP 表与文件检索（2026-12-15）
+
+目的：让 AI 助手能回答采购问题和「公司流程怎么做」的问题，数据和文件都不出本机。
+
+- **为什么用 MRP 表**：ERP 数据库里虽有 supplier / purchase_order 表，但没有页面、也没有数据；采购部实际在用 MRP Excel 表（MRP / PO / Inv / BOM / Vendor Information 等页）。所以直接只读这张表（BR-SC-14）。
+- **设置**：在模型主机的 `eee-main/.env.local` 加一行 `MRP_FILE=<MRP 表的完整路径>`（.xlsx 或 .xlsm；.xlsb 不支持，需要另存）。然后运行 `npm run agent:mrp-check` 看三张表是否都认出来（输出只有表名、列名、行数），再重启网关。
+- **怎么读**：按表头找表，不靠固定位置：MRP 页要有 Item# 和 Current Inv 等列，PO 页要有 PO# 和 Vendor Name，供应商页要有 vendor 和 Lead Time / MOQ。读的是 Excel 最后一次保存的计算结果，所以数字以保存时为准（结果里带 `as_of`）。「还够几个月」= 现有库存 ÷ 近 3 月平均用量（含在途时加上 Incoming PO）。
+- **文件检索**：网关启动 20 秒后和每次上传后自动更新索引；也可以手动 `npm run agent:index-docs`（只打印数量）。视频 / 音频 / 图片用资料审阅已经转好的文字（还没转的先跑一次 `npm run agent:review-docs`）。需要本机安装 bge-m3（`ollama pull bge-m3`）。
+- **回答规则**：采购回答带 MRP 表保存日期，表里没有的不拿 ERP 仓库库存去补；查资料只根据检索到的片段回答并写「出处：文件名」，几份文件说法不同就都列出来（写在 `agent/TOOLS.md`、`agent/RULES.md`）。
+- **测试（假数据）**：自测第 3 项用真实读取代码读假 MRP 表；第 9 项用假 MRP 表跑结构检查、用本机 bge-m3 给假文件库建索引并检索；成绩单考题新增 6 种采购 / 查资料场景。
