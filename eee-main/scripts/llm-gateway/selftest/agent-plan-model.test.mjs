@@ -13,6 +13,12 @@ try {
       info(`Q: ${q} → ${calls.map(c => `${c.name}(${JSON.stringify(c.args)})`).join(' → ') || 'no tool'} → ${text.replace(/\s+/g, ' ').slice(0, 160)}`);
       return { text, calls, names: calls.map(c => c.name) };
     };
+    // Data from an imported table is only read with a table_id from the list (list_data_tables, or the list a guessed name gets back).
+    const readOnlyFromList = (r) => {
+      const reads = r.calls.filter(c => c.name === 'query_data_table');
+      const okRead = reads.findIndex(c => /^\d+$/.test(String(c.args.table ?? '').trim()));
+      return okRead >= 0 && reads.slice(0, okRead).every(c => !/^\d+$/.test(String(c.args.table ?? '').trim())) && (r.names[0] === 'list_data_tables' || okRead > 0);
+    };
 
     let r = await ask('FAKE-RM-01 下一批什么时候到？到多少？');
     ok(r.names.includes('material_plan') && /1,?200/.test(r.text), 'arrival question → material_plan, answers the ETA quantity');
@@ -25,10 +31,12 @@ try {
     ok(r.names.includes('material_plan') && /8,?000/.test(r.text), `usage two years ago (${y2}) → 8000`);
 
     r = await ask('销售订单 FSO-9002 是哪个客户的？');
-    ok(r.names.includes('query_data_table') && /FAKE Dog Mart/.test(r.text), 'question about an imported table → finds the table and the row');
+    ok(readOnlyFromList(r) && /FAKE Dog Mart/.test(r.text), 'imported-table question → table picked from the table list, right row');
+    info(`listed first: ${r.names[0] === 'list_data_tables'}`);
 
     r = await ask('请购单 FREQ-1 是谁批准的？');
-    ok(r.names.includes('query_data_table') && /Manager B/.test(r.text), 'another imported table → right table, right row');
+    ok(readOnlyFromList(r) && /Manager B/.test(r.text), 'another imported table → table picked from the table list, right row');
+    info(`listed first: ${r.names[0] === 'list_data_tables'}`);
 
     r = await ask('你好，谢谢你。');
     ok(r.names.length === 0, 'small talk → no data is pulled');

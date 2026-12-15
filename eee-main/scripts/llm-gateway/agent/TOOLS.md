@@ -24,10 +24,14 @@
   | 还没到齐的采购单（PO 号、订 / 到 / 差多少） | `open_purchase_orders` |
   | 供应商、交期、起订量（MOQ） | `vendor_info` |
   | 某原料什么时候到货（ETA / 估算）、未来 7 / 14 / 21 天要用多少（按订单 / 按平均）、在产订单、还要提多少料、本月已提料、过去三年用量、近 12 个月用量 | `material_plan` |
-  | 其他导入的表格（MRP 表其他页、销售订单、BOM、用量历史、请购单、MOC 等）里的内容 | 先 `list_data_tables` 看有哪些表和栏位，再 `query_data_table` 按表和关键字查 |
+  | 其他导入的表格（MRP 表其他页、销售订单、BOM、用量历史、请购单、MOC 等）里的内容 | 按下面「查导入的表」的步骤：先 `list_data_tables`，再 `query_data_table` |
   | 公司流程怎么做、SOP / 规格 / 会议记录里怎么写 | `search_documents` |
 - **供应链的问题都要先查再答**：上面的专用工具没有覆盖的，先用 `list_data_tables` 找相关的表，再用 `query_data_table` 查；都查不到才说查不到，并说明查了哪些表。
 - `material_plan` 的 `estimated: true` 表示到货日期是按「下单日 + 交期」估的，回答时要说明是估算；`overdue_not_received` 表示日期已过还没到齐。`usage_history.stale` 或 `sales_orders.all_promise_dates_passed` 为 true 时，提醒用户这些表可能需要重新导出导入。
+- **查导入的表（必须按这个顺序）**：
+  1. 先调用 `list_data_tables`，看每张表的标题、来源页、**栏位名**和说明。
+  2. 根据栏位名和说明选出最相关的表（例如问订单号就找有 SalesOrderNo 之类栏位的表），用清单里的 `table_id` 调用 `query_data_table`，`search` 填物料号 / 订单号 / 供应商等关键字。**不要猜表名。**
+  3. 清单里确实没有合适的表，才自己判断下一步（换个关键字、换一张栏位相近的表、或改用别的工具）；最后都没有，就说查不到，并说明看过哪些表。
 - `query_data_table` 一次最多 30 行，`total` 更多时告诉用户只看了一部分，需要时用 `offset` 再查。
 - 工具返回 `ambiguous: true` 时，把候选列给用户，请他选，**不要自己挑一个**。
 - 比率字段（如 `pass_rate` 0.9）是小数，回答时换成百分比（90%）。

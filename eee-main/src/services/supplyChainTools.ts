@@ -316,16 +316,17 @@ export const GATEWAY_TOOLS: Tool[] = [
   },
   {
     def: def('list_data_tables',
-      'List every table imported from spreadsheets (MRP workbook sheets, sales orders, BOM, usage history, PO requisitions, MOC, ...): table_id, title, sheet, row count, column names. '
-      + 'Use first for supply chain questions the other tools do not cover.',
+      'List every table imported from spreadsheets (MRP workbook sheets, sales orders, BOM, usage history, PO requisitions, MOC, ...): table_id, title, sheet, row count, column names, description. '
+      + 'ALWAYS call this first before query_data_table, and pick the table by its title, column names and description.',
       {}),
     run: async () => agentListTables(),
   },
   {
     def: def('query_data_table',
-      'Read rows of one imported table (from list_data_tables), optionally only rows containing a search text in any column. At most 30 rows per call; use offset for more.',
+      'Read rows of one imported table, optionally only rows containing a search text in any column. At most 30 rows per call; use offset for more. '
+      + 'Only after list_data_tables: use a table_id from that list, never a guessed table name.',
       {
-        table: { type: 'string', description: 'table_id, or part of the table title / sheet name.' },
+        table: { type: 'string', description: 'table_id from list_data_tables.' },
         search: { type: 'string', description: 'Optional text to find in any column (item number, order number, vendor, ...).' },
         offset: { type: 'number', description: 'Skip this many rows (for the next page), default 0.' },
       }),

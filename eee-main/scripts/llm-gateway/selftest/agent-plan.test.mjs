@@ -41,16 +41,17 @@ try {
   // imported tables
   r = await m.agentListTables();
   ok(r.total === 2 && r.tables.every(t => t.columns.length > 0), 'lists current tables only, with their columns');
+  r = await m.agentQueryTable(11, 'FSO-9002', 0, 30);
+  ok(r.total === 1 && r.rows[0].Customer === 'FAKE Dog Mart' && r.rows[0].SalesOrderNo === 'FSO-9002', 'reads a table by table_id and a row by search text; columns by their names');
   r = await m.agentQueryTable('sales', 'FSO-9002', 0, 30);
-  ok(r.total === 1 && r.rows[0].Customer === 'FAKE Dog Mart' && r.rows[0].SalesOrderNo === 'FSO-9002', 'finds a table by title and a row by search text; columns by their names');
+  ok(/list_data_tables/.test(r.error) && r.tables?.length === 2 && !r.rows, 'a guessed table name is not read: the answer is the table list to pick from');
   r = await m.agentQueryTable(11, 'FAKE Pet Store', 0, 1);
   ok(r.total === 2 && r.returned === 1 && /Showing rows 1-1 of 2/.test(r.note), 'paging: tells how many more rows there are');
-  r = await m.agentQueryTable('FAKE', '', 0, 30);
-  ok(r.error === 'ambiguous' && r.candidates.length === 2, 'two matching tables → asks which one');
   r = await m.agentQueryTable(10, '', 0, 30);
   ok(!!r.error, 'old (replaced) versions of a table are not read');
-  r = await m.agentQueryTable('nothing like this', '', 0, 30);
-  ok(!!r.error, 'unknown table → a clear error');
+  r = await m.agentQueryTable(999, '', 0, 30);
+  ok(/list_data_tables/.test(r.error), 'unknown table_id → told to use the list');
+  ok(m.AGENT_TOOLS.find(t => t.def.function.name === 'list_data_tables').def.function.description.includes('ALWAYS call this first'), 'the tool description says: list the tables first');
   const long = m.tableRows({ id: 1, title: 't', source_sheet: null, created_at: '', columns: [{ key: 'c1', label: 'Note' }] }, [{ id: 1, dataset_id: 1, row_no: 2, data: { c1: 'x'.repeat(500) }, updated_at: '' }], 1, '', 0);
   ok(long.rows[0].Note.length <= 201, 'long cells are cut');
 

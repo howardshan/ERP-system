@@ -118,6 +118,7 @@ export function tableList(datasets: Dataset[]) {
       sheet: d.source_sheet,
       rows: d.imported_row_count,
       imported_at: d.created_at,
+      description: d.notes || undefined,
       columns: d.columns.slice(0, MAX_COLS).map(c => c.label),
       more_columns: Math.max(0, d.columns.length - MAX_COLS),
     })),
@@ -130,14 +131,13 @@ export function pickTable(datasets: Dataset[], table: unknown): { table: Dataset
   const id = Number(table);
   if (Number.isInteger(id) && id > 0) {
     const t = current.find(d => d.id === id);
-    return t ? { table: t } : { error: `No current table with table_id ${id}. Call list_data_tables.` };
+    return t ? { table: t } : { error: `No current table with table_id ${id}. Call list_data_tables and use a table_id from it.` };
   }
-  const q = String(table ?? '').trim();
-  if (!q) return { error: 'Say which table (table_id or part of its title). Call list_data_tables to see them.' };
-  const hits = current.filter(d => has(q, d.title, d.source_sheet, d.source_file));
-  if (hits.length === 1) return { table: hits[0] };
-  if (!hits.length) return { error: `No table matches "${q}". Call list_data_tables.` };
-  return { error: 'ambiguous', candidates: hits.slice(0, 10).map(d => ({ table_id: d.id, title: d.title })) };
+  // A name instead of a table_id means the list was skipped: give the list (titles, columns, descriptions) so the next call picks from it.
+  return {
+    error: 'Use a table_id from list_data_tables. First read the table list below (title, sheet, column names, description) and pick the table whose columns fit the question; only if none fits, decide yourself what to try next.',
+    ...tableList(datasets),
+  };
 }
 
 /** Rows of a table with column labels instead of keys; long cells are cut. */
