@@ -10,6 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "llm-gateway": "node scripts/llm-gateway/server.mjs",
+    "agent:review-docs": "node scripts/llm-gateway/review-docs.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",

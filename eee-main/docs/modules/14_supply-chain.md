@@ -28,6 +28,7 @@
 | BR-SC-08 | Agent 只说知道的：数字 / 批次 / 日期 / 状态必须来自工具结果或档案，查不到就说查不到，推断要标明；指路只能用真实存在的模块名（`agent/RULES.md`、`agent/TOOLS.md`）。日期差由代码预先算好（`*_days_ago` / `*_days_left`），模型不自己算。 |
 | BR-SC-09 | 数据不出本机：网关拒绝所有 Ollama 云端模型（名称含 `cloud`，返回 403）；agent 拒绝把资料发往任何外部网络或其他 AI。公司真实信息（COMPANY / MEMORY）只放本机 `C:\ERP-Agent`，不进 git、不进网页打包文件。 |
 | BR-SC-10 | 不与 Claude 共享公司数据：Claude 不读取 `C:\ERP-Uploads`、`C:\ERP-Agent`（用户级 deny 规则），不查询真实业务数据；测试和微调一律用 Claude 生成的假数据（另起测试网关，挂假的档案和上传目录），真实数据由用户在本机运行。 |
+| BR-SC-11 | 资料审阅只在本机运行：`review-docs.mjs` 进程启动即加网络锁，只允许连接本机（127.0.0.1 / localhost / ::1），拒绝云模型；摘录与报告只写入 `C:\ERP-Agent`，控制台只打印计数，不打印文件名和内容。 |
 
 ## Routes / Screens
 
@@ -46,6 +47,8 @@
 | `scripts/llm-gateway/server.mjs` | LLM Gateway（零依赖 Node）：校验 ERP 登录 + 按路由检查权限：`/api/*` 需 `ai_agent.use` 并转发到 Ollama，`/files` 需 `documents.view/upload`；`npm run llm-gateway` 手动启动 |
 | `scripts/llm-gateway/files.mjs` | 文件库存储 `FileStore`：`<dir>/<YYYY-MM>/<uuid>__<文件名>` + `<uuid>.meta.json`（名称、类型、大小、sha256、上传人、时间）；先流式写 `.part` 再改名，边写边算 sha256；只有 init / save / list / get，没有删除 |
 | `src/services/fileLibraryApi.ts` | 文件库客户端：`listFiles()`（GET /files）、`uploadFile()`（XHR POST /files?name=…，带进度）、`downloadFile()`（GET /files/<id>）；地址取 `getOllamaConfig().gatewayUrl`（默认 `VITE_LLM_GATEWAY_URL` → `VITE_OLLAMA_URL` → `http://127.0.0.1:11435`） |
+| `scripts/llm-gateway/extract.mjs` | 无依赖文本提取：txt/md/csv/json/xml/html/rtf、docx/xlsx/xlsm/pptx、odt/ods/odp |
+| `scripts/llm-gateway/review-docs.mjs` | 资料审阅：本地模型逐份读文件库 → 摘录 → 对照档案写缺口报告（`npm run agent:review-docs`） |
 | `scripts/llm-gateway/agent.mjs` | Agent 档案加载：按修改时间热加载 md，拼接后插到 agent 对话的 system 消息前；`isCloudModel()` 拦截云端模型 |
 | `scripts/llm-gateway/agent/*.md` | 公开档案（无公司数据，进 git）：`RULES`（运行规则，最高优先级）、`SOUL`（人设：供应链负责人）、`PROCESS`（全流程与预警口径）、`TOOLS`（工具用法、真实模块名、日期规则）；`templates/` 下是 COMPANY / MEMORY 模板 |
 | `scripts/llm-gateway/start-gateway.cmd` | 开机自启用的启动脚本（计划任务调用），日志写到同目录 `gateway.log` |
@@ -136,3 +139,11 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 - **前端**：`systemPrompt()` 只保留日期、语言和最基本规则；默认地址改为网关 `http://127.0.0.1:11435`（直连 Ollama :11434 仍可用，但不带档案）。
 - **测试方法（假数据）**：另起测试网关 `LLM_GATEWAY_PORT=11436`，`ERP_AGENT_DIR` / `ERP_UPLOAD_DIR` 指向临时目录里的假档案；不传 tools，用伪造的工具结果（FAKE-SKU / FAKE-L 批次）。结果：云端模型 403 ✅；被问到没有数据的指标回答「查不到」✅；要求外发资料被拒 ✅；按天龄红黄绿、FIFO 排出库优先级，on_hold 批次不出库 ✅。发现模型自己算日期差多算 1 天 → 改为代码预算天数（BR-SC-08）。
 - **已知限制**：出货 / 客户订单 / 采购 / 供应商交期还没有工具，agent 会如实说「查不到」。读取文件库里的文档 / 视频也尚未实现。
+
+## 资料审阅（本地模型读全部资料找缺口，2026-12-14）
+
+- **运行**：在本机 `eee-main` 下 `npm run agent:review-docs`（读 `.env.local` 的 `ERP_UPLOAD_DIR` / `ERP_AGENT_DIR`，可用 `REVIEW_MODEL` 换模型，默认 qwen3:32b）。
+- **流程**：文件库每份资料提取文本 → 按约 9000 字分段 → 本地模型逐段摘录事实要点 → 写到 `C:\ERP-Agent\doc-notes\<文件 id>.md`（按 sha256 缓存，文件没变不重读）→ 合并摘录 → 对照 PROCESS / TOOLS / COMPANY / MEMORY 写报告 `C:\ERP-Agent\reports\doc-review-<日期>.md`：资料覆盖、按环节的已知与缺口、矛盾、建议写进 COMPANY / MEMORY 的条目、建议补充的资料、未读到的文件清单。
+- **安全（BR-SC-11）**：网络锁覆盖 fetch、http/https、net/tls 套接字；OLLAMA_URL 不是本机或模型名含 cloud 直接退出。报告只是建议，COMPANY.md / MEMORY.md 由用户审核后手动更新，脚本不改档案。
+- **暂不支持**：PDF（需要本机 PDF 文本提取器，未安装）、旧版 doc/xls/ppt（另存为新格式即可）、图片 / 视频 / 音频（需要本机 OCR / 语音转写）、压缩包。这些文件列在报告末尾。
+- **测试（假数据）**：在临时目录生成 8 份假资料（docx / xlsx / pptx / txt / csv / 假 PDF / 图片 / 坏文件），用假档案跑通：5 份读出且摘录与原文一致，3 份正确列为未读，报告各节齐全。网络锁测试：fetch / https / net / tls 到外网全部被拒，本机连接正常；云模型名被拒。
