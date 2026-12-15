@@ -13,6 +13,8 @@
  *     progress only — never file names or content.
  *
  * Steps:
+ *   0. Video / audio / images become text first (media.mjs: local speech-to-text
+ *      + frames read by a local vision model)  → <agent>/media-text/<file id>.md (cached)
  *   1. Extract text from each readable document (extract.mjs).
  *   2. Per file, the model writes fact notes  → <agent>/doc-notes/<file id>.md
  *      (cached by sha256: unchanged files are not read again).
@@ -20,7 +22,8 @@
  *      COMPANY, MEMORY)                        → <agent>/reports/doc-review-<date>.md
  *
  * Env (or eee-main/.env.local): ERP_UPLOAD_DIR, ERP_AGENT_DIR, OLLAMA_URL,
- * REVIEW_MODEL (default qwen3:32b).
+ * REVIEW_MODEL (default qwen3:32b); media: VISION_MODEL, WHISPER_MODEL, FFMPEG,
+ * FFPROBE, PYTHON (see media.mjs).
  */
 
 // Network lock FIRST: this process may only talk to this computer.
@@ -34,6 +37,7 @@ import { dirname, join } from 'node:path';
 import { FileStore } from './files.mjs';
 import { extractText } from './extract.mjs';
 import { isCloudModel } from './agent.mjs';
+import { mediaToText, visionReady, VISION_MODEL } from './media.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fileEnv = {};
@@ -57,6 +61,8 @@ if (isCloudModel(MODEL)) throw new Error('cloud models are not allowed: document
 const NOTES_DIR = join(AGENT_DIR, 'doc-notes');
 const REPORT_DIR = join(AGENT_DIR, 'reports');
 const today = new Date().toISOString().slice(0, 10);
+const MEDIA_DIR = join(AGENT_DIR, 'media-text');
+const MEDIA_KINDS = new Set(['video', 'audio', 'image']);
 const ERROR_LOG = join(REPORT_DIR, `doc-review-${today}.errors.log`);
 const CHUNK_CHARS = 9_000;
 const MERGE_BUDGET = 14_000;
@@ -110,11 +116,35 @@ ${text}
 const started = Date.now();
 await mkdir(NOTES_DIR, { recursive: true });
 await mkdir(REPORT_DIR, { recursive: true });
+await mkdir(MEDIA_DIR, { recursive: true });
 
 const store = new FileStore(UPLOAD_DIR);
 const files = await store.list();
 const byKind = files.reduce((m, f) => ((m[f.kind] = (m[f.kind] ?? 0) + 1), m), {});
 say(`files in library: ${files.length} (${Object.entries(byKind).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'})`);
+
+// Step 0 — media to text first, so the vision / speech models load once, not per file.
+// The cache key includes which tools were available: installing the vision model later re-reads.
+const MEDIA_TOOLS = `vision=${(await visionReady(OLLAMA)) ? VISION_MODEL : 'none'} whisper=${process.env.WHISPER_MODEL || 'large-v3-turbo'}`;
+const mediaCache = (f) => join(MEDIA_DIR, `${f.id}.md`);
+async function cachedMedia(f) {
+  const prev = existsSync(mediaCache(f)) ? await readFile(mediaCache(f), 'utf8') : '';
+  if (!prev.includes(`sha256: ${f.sha256}`) || !prev.includes(`tools: ${MEDIA_TOOLS}`)) return null;
+  const [head, ...rest] = prev.split('\n---\n');
+  const reason = head.match(/^unread: (.*)$/m)?.[1];
+  return reason ? { supported: false, reason } : { supported: true, text: rest.join('\n---\n').trim() };
+}
+const media = files.filter(f => MEDIA_KINDS.has(f.kind));
+let mi = 0;
+for (const f of media) {
+  mi++;
+  if (await cachedMedia(f)) { say(`media ${mi}/${media.length}: cached`); continue; }
+  const r = await mediaToText(join(UPLOAD_DIR, ...f.path.split('/')), f.kind, {
+    ollama: OLLAMA, onProgress: (step) => say(`media ${mi}/${media.length} (${f.kind}): ${step}`),
+  });
+  await writeFile(mediaCache(f), `sha256: ${f.sha256}\ntools: ${MEDIA_TOOLS}\nkind: ${f.kind}\n${r.supported ? '' : `unread: ${r.reason}\n`}converted_at: ${new Date().toISOString()}\n---\n${r.text ?? ''}\n`);
+  say(`media ${mi}/${media.length}: ${r.supported ? 'converted' : 'not readable'}`);
+}
 
 const skipped = [];   // { name, reason }
 const noteFiles = []; // { name, notes }
@@ -125,7 +155,7 @@ for (const f of files) {
   const notePath = join(NOTES_DIR, `${f.id}.md`);
   try {
     const prev = existsSync(notePath) ? await readFile(notePath, 'utf8') : '';
-    if (prev.includes(`sha256: ${f.sha256}`)) {
+    if (prev.includes(`sha256: ${f.sha256}`) && (!MEDIA_KINDS.has(f.kind) || prev.includes(`tools: ${MEDIA_TOOLS}`))) {
       cached++;
       const body = prev.split('\n---\n').slice(1).join('\n---\n').trim();
       if (body && !/^无相关内容$/.test(body)) noteFiles.push({ name: f.name, notes: body });
@@ -133,7 +163,7 @@ for (const f of files) {
       continue;
     }
     const full = join(UPLOAD_DIR, ...f.path.split('/'));
-    const ex = await extractText(full, f.name);
+    const ex = MEDIA_KINDS.has(f.kind) ? (await cachedMedia(f)) ?? { supported: false, reason: 'media not converted' } : await extractText(full, f.name);
     if (!ex.supported || !ex.text) {
       skipped.push({ name: f.name, kind: f.kind, reason: ex.reason ?? 'no text' });
       say(`file ${done}/${files.length}: not readable yet (${f.kind})`);
@@ -147,7 +177,7 @@ for (const f of files) {
       say(`file ${done}/${files.length}: part ${i + 1}/${parts.length} read`);
     }
     const body = notes.join('\n') || '无相关内容';
-    await writeFile(notePath, `# ${f.name}\nsha256: ${f.sha256}\nkind: ${f.kind}\nparts: ${parts.length}\nread_at: ${new Date().toISOString()}\n\n---\n${body}\n`);
+    await writeFile(notePath, `# ${f.name}\nsha256: ${f.sha256}\n${MEDIA_KINDS.has(f.kind) ? `tools: ${MEDIA_TOOLS}\n` : ''}kind: ${f.kind}\nparts: ${parts.length}\nread_at: ${new Date().toISOString()}\n\n---\n${body}\n`);
     if (notes.length) noteFiles.push({ name: f.name, notes: body });
   } catch (e) {
     failed++;

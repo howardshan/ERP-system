@@ -12,6 +12,7 @@
     "llm-gateway": "node scripts/llm-gateway/server.mjs",
     "agent:review-docs": "node scripts/llm-gateway/review-docs.mjs",
     "agent:selftest": "node scripts/llm-gateway/selftest/run.mjs",
+    "agent:media-setup": "python -m pip install --user faster-whisper && python scripts/llm-gateway/transcribe.py --setup && ollama pull qwen3-vl:8b",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",

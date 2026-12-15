@@ -96,6 +96,17 @@ export function writeFakeDocs(dir) {
   for (const [name, make] of Object.entries(FAKE_DOCS)) writeFileSync(join(dir, name), make());
 }
 
+/** Add one file to a fake library (files.mjs layout). */
+export function addLibraryFile(dir, name, buf, kind) {
+  const month = '2026-12', id = randomUUID(), stored = `${id}__${name}`;
+  mkdirSync(join(dir, month), { recursive: true });
+  writeFileSync(join(dir, month, stored), buf);
+  writeFileSync(join(dir, month, `${id}.meta.json`), JSON.stringify({
+    id, name, kind, mime: 'application/octet-stream', size: buf.length,
+    sha256: createHash('sha256').update(buf).digest('hex'), uploaded_by: 'FAKE', uploaded_at: new Date().toISOString(), path: `${month}/${stored}`,
+  }));
+}
+
 /** Write the fake docs as a file library (files.mjs layout) into `dir`. */
 export function writeFakeLibrary(dir) {
   const month = '2026-12';

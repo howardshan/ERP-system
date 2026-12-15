@@ -28,7 +28,7 @@
 | BR-SC-08 | Agent 只说知道的：数字 / 批次 / 日期 / 状态必须来自工具结果或档案，查不到就说查不到，推断要标明；指路只能用真实存在的模块名（`agent/RULES.md`、`agent/TOOLS.md`）。日期差由代码预先算好（`*_days_ago` / `*_days_left`），模型不自己算。 |
 | BR-SC-09 | 数据不出本机：网关拒绝所有 Ollama 云端模型（名称含 `cloud`，返回 403）；agent 拒绝把资料发往任何外部网络或其他 AI。公司真实信息（COMPANY / MEMORY）只放本机 `C:\ERP-Agent`，不进 git、不进网页打包文件。 |
 | BR-SC-10 | 不与 Claude 共享公司数据：Claude 不读取 `C:\ERP-Uploads`、`C:\ERP-Agent`（用户级 deny 规则），不查询真实业务数据；测试和微调一律用 Claude 生成的假数据（另起测试网关，挂假的档案和上传目录），真实数据由用户在本机运行。 |
-| BR-SC-11 | 资料审阅只在本机运行：`review-docs.mjs` 进程启动即加网络锁，只允许连接本机（127.0.0.1 / localhost / ::1），拒绝云模型；摘录与报告只写入 `C:\ERP-Agent`，控制台只打印计数，不打印文件名和内容。 |
+| BR-SC-11 | 资料审阅只在本机运行：`review-docs.mjs` 进程启动即加网络锁，只允许连接本机（127.0.0.1 / localhost / ::1），拒绝云模型；摘录与报告只写入 `C:\ERP-Agent`，控制台只打印计数，不打印文件名和内容。视频 / 音频 / 图片在本机转文字：语音识别的 Python 进程同样加网络锁（只连本机、Hugging Face 离线），截帧写临时目录、用完即删。 |
 | BR-SC-12 | 自测只用假数据：自测清单 `selftest/SELFTEST.md` 的每一项在独立进程里运行，进程启动即加网络锁（只能连本机），只用 `selftest/fixtures/` 的假 ERP 数据、假档案和现场生成的假文件，不读 `C:\ERP-Uploads` / `C:\ERP-Agent`、不连数据库。网页「自测」需要 ai_agent · use 权限。 |
 
 ## Routes / Screens
@@ -53,6 +53,8 @@
 | `scripts/llm-gateway/netlock.mjs` | 网络锁：import 后本进程只能连本机（资料审阅和所有自测共用） |
 | `scripts/llm-gateway/selftest/` | 自测：`SELFTEST.md`（清单，网页和命令行都按它执行）、`run.mjs`（运行器）、`lib.mjs`、`*.test.mjs`、`fixtures/`（假数据） |
 | `src/services/selfTestApi.ts` / `src/pages/supplyChain/SelfTestPage.tsx` | 网页「自测」：读取清单、运行全部或单项、显示每项结果 |
+| `scripts/llm-gateway/media.mjs` | 视频 / 音频 / 图片转文字：ffmpeg 抽音轨和截帧 → `transcribe.py` 语音转写 + 本机视觉模型读画面，输出带时间点的文字 |
+| `scripts/llm-gateway/transcribe.py` | 本机语音识别（faster-whisper large-v3-turbo，GPU 不可用时用 CPU），进程内网络锁 |
 | `scripts/llm-gateway/agent.mjs` | Agent 档案加载：按修改时间热加载 md，拼接后插到 agent 对话的 system 消息前；`isCloudModel()` 拦截云端模型 |
 | `scripts/llm-gateway/agent/*.md` | 公开档案（无公司数据，进 git）：`RULES`（运行规则，最高优先级）、`SOUL`（人设：供应链负责人）、`PROCESS`（全流程与预警口径）、`TOOLS`（工具用法、真实模块名、日期规则）；`templates/` 下是 COMPANY / MEMORY 模板 |
 | `scripts/llm-gateway/start-gateway.cmd` | 开机自启用的启动脚本（计划任务调用），日志写到同目录 `gateway.log` |
@@ -150,14 +152,20 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 - **流程**：文件库每份资料提取文本 → 按约 9000 字分段 → 本地模型逐段摘录事实要点 → 写到 `C:\ERP-Agent\doc-notes\<文件 id>.md`（按 sha256 缓存，文件没变不重读）→ 合并摘录 → 对照 PROCESS / TOOLS / COMPANY / MEMORY 写报告 `C:\ERP-Agent\reports\doc-review-<日期>.md`：资料覆盖、按环节的已知与缺口、矛盾、建议写进 COMPANY / MEMORY 的条目、建议补充的资料、未读到的文件清单。
 - **安全（BR-SC-11）**：网络锁覆盖 fetch、http/https、net/tls 套接字；OLLAMA_URL 不是本机或模型名含 cloud 直接退出。报告只是建议，COMPANY.md / MEMORY.md 由用户审核后手动更新，脚本不改档案。
 - **PDF**：用项目已有的 `pdfjs-dist`（前端也在用，版本不变）读取文字层，最多 500 页；中文 PDF 用包内自带的 cmap，从磁盘读取不联网。扫描件（没有文字层）列为未读，需要以后加本机 OCR。
-- **暂不支持**：扫描版 PDF、旧版 doc/xls/ppt（另存为新格式即可）、图片 / 视频 / 音频（需要本机 OCR / 语音转写）、压缩包。这些文件列在报告末尾。
+- **视频 / 音频 / 图片（2026-12-14）**：审阅开始前先把媒体转成文字并缓存到 `C:\ERP-Agent\media-text\<文件 id>.md`（缓存键含文件 sha256 和当时可用的工具，装上视觉模型后会自动重读）。
+  - 音频：ffmpeg 解码 → faster-whisper `large-v3-turbo` 转写，每句带 `[mm:ss]`。显卡被 qwen3:32b 占满或缺 CUDA 库时自动用 CPU（实测 11 秒音频约 8 秒）。不用 PyAV（与 faster-whisper 1.2.1 版本不兼容），由 ffmpeg 直接解码成 PCM。
+  - 视频：转写 + 每 N 秒截一帧（N = 时长 / 30，至少 5 秒，最多 30 帧），每帧交给本机视觉模型 `qwen3-vl:8b` 描述画面并抄下可见文字。
+  - 图片：ffmpeg 转 JPEG → 视觉模型。
+  - 一次性安装：`npm run agent:media-setup`（pip 装 faster-whisper、下载语音模型约 1.6 GB、`ollama pull qwen3-vl:8b` 约 6.2 GB）。ffmpeg 需在 PATH 上（或设 `FFMPEG` / `FFPROBE`）。
+  - 下载只发生在安装这一步，只下载模型文件，不上传任何数据；转写时进程离线并加网络锁。
+- **暂不支持**：扫描版 PDF、旧版 doc/xls/ppt（另存为新格式即可）、压缩包。这些文件列在报告末尾。
 - **测试（假数据）**：在临时目录生成 8 份假资料（docx / xlsx / pptx / txt / csv / 假 PDF / 图片 / 坏文件），用假档案跑通：5 份读出且摘录与原文一致，3 份正确列为未读，报告各节齐全。PDF 测试（假 PDF，网络锁开启）：英文两页、中文（STSong + UniGB-UCS2-H，需 cmap）均正确读出，扫描件和损坏文件正确列为未读。网络锁测试：fetch / https / net / tls 到外网全部被拒，本机连接正常；云模型名被拒。
 
 ## 自测（网页一键运行，2026-12-14）
 
 - **入口**：供应链 → 自测 → 「运行全部自测」，或每项的「只跑这一项」。模型主机上也可以 `npm run agent:selftest`（`-- 2` 只跑第 2 项）。
 - **清单即剧本**：`scripts/llm-gateway/selftest/SELFTEST.md` 里每个 `## n. 标题` + `脚本：\`xxx.test.mjs\`` 就是一项；网关 `GET /selftest` 解析清单并返回上次结果，`POST /selftest/run[?step=n]` 启动（同一时间只跑一次，409）。只允许运行 selftest 目录里的 `*.test.mjs`。
-- **现有 5 项**（85 个检查）：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型）。单次全跑约 2.5 分钟。
+- **现有 6 项**（约 104 个检查）：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）。单次全跑约 4 分钟。
 - **自测发现并修复的问题**：
   - `withDayCounts` 对时间戳用 UTC 日期，晚上 6 点（芝加哥）以后天数少算一天 → 时间戳改按本地日期计算（纯日期不变）。
   - Word 表格单元格被拆成多行 → 同一行单元格用制表符连在一行。
