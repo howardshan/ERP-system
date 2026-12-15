@@ -18,6 +18,11 @@
  *   LLM_GATEWAY_ORIGINS  extra allowed browser origins, comma-separated
  *                        (localhost / 127.0.0.1 / tauri:// are always allowed)
  *   ERP_UPLOAD_DIR       where uploaded files are kept (default C:\ERP-Uploads)
+ *   ERP_AGENT_DIR        private agent profile (COMPANY.md, MEMORY.md; default C:\ERP-Agent)
+ *
+ * Agent profile: agent chats (messages[0] is a system message) get the profile
+ * from agent.mjs prepended to that system message. Cloud models ("...cloud")
+ * are refused, so no conversation ever leaves this machine through Ollama.
  *
  * File library (same auth, permission per route):
  *   GET  /files            list            needs supply_chain · documents · view
@@ -28,6 +33,7 @@
 
 import http from 'node:http';
 import { FileStore, ALLOWED_EXTENSIONS, MAX_FILE_BYTES } from './files.mjs';
+import { AgentProfile, isCloudModel, withProfile } from './agent.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -49,6 +55,7 @@ const SUPABASE_KEY = env('VITE_SUPABASE_ANON_KEY');
 const PORT = Number(env('LLM_GATEWAY_PORT', '11435'));
 const OLLAMA = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const UPLOAD_DIR = env('ERP_UPLOAD_DIR', 'C:\\ERP-Uploads');
+const AGENT_DIR = env('ERP_AGENT_DIR', 'C:\\ERP-Agent');
 const EXTRA_ORIGINS = env('LLM_GATEWAY_ORIGINS').split(',').map(s => s.trim()).filter(Boolean);
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
@@ -139,6 +146,8 @@ async function authorize(token) {
 // ── Server ──────────────────────────────────────────────────────────────────
 const files = new FileStore(UPLOAD_DIR);
 await files.init();
+const profile = new AgentProfile(join(here, 'agent'), AGENT_DIR);
+profile.init();
 
 function routePermission(method, path) {
   const ollama = OLLAMA_ROUTES.get(`${method} ${path}`);
@@ -160,6 +169,11 @@ async function proxyOllama(req, res, path, who) {
       chunks.push(c);
     }
     body = Buffer.concat(chunks);
+    let payload;
+    try { payload = JSON.parse(body.toString('utf8') || '{}'); } catch { return send(res, 400, { error: 'invalid JSON' }); }
+    if (isCloudModel(payload.model)) return send(res, 403, { error: 'cloud models are not allowed: data must stay on this machine' });
+    if (path === '/api/chat') payload = withProfile(payload, profile.text());
+    body = Buffer.from(JSON.stringify(payload));
   }
   const started = Date.now();
   try {
@@ -249,5 +263,6 @@ server.requestTimeout = 0;
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`LLM gateway on http://127.0.0.1:${PORT} → ${OLLAMA}`);
   console.log(`File library: ${UPLOAD_DIR}`);
+  console.log(`Agent profile: ${join(here, 'agent')} + ${AGENT_DIR}`);
   console.log(`Extra allowed origins: ${EXTRA_ORIGINS.join(', ') || '(none)'}`);
 });

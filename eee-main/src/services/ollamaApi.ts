@@ -1,13 +1,12 @@
 // Local LLM client — talks to an Ollama server running on this machine.
 //
-// The model never leaves the computer: the browser calls Ollama directly at
-// http://127.0.0.1:11434 (Ollama allows localhost / 127.0.0.1 / tauri:// origins
-// by default, so no proxy is needed). URL and model are configurable per
-// browser (localStorage), with defaults from VITE_OLLAMA_URL / VITE_OLLAMA_MODEL.
-//
-// From other networks the URL points at the LLM gateway (scripts/llm-gateway),
-// which requires the signed-in user's Supabase token — so every request sends
-// `Authorization: Bearer <access token>`. Plain local Ollama ignores it.
+// The model never leaves the computer. The browser calls the LLM gateway
+// (scripts/llm-gateway, default http://127.0.0.1:11435; from other networks its
+// Tailscale Funnel URL), which checks the signed-in user's Supabase token,
+// adds the agent profile (RULES / SOUL / PROCESS / TOOLS + private COMPANY /
+// MEMORY) and forwards to Ollama. Calling Ollama directly (:11434) still works
+// but then the agent runs without its profile. URL and model are configurable
+// per browser (localStorage), with defaults from VITE_OLLAMA_URL / VITE_OLLAMA_MODEL.
 
 import { supabase } from '../lib/supabase';
 
@@ -54,7 +53,7 @@ export interface OllamaConfig {
 }
 
 const LS_KEY = 'erp_supply_chain_llm';
-const DEFAULT_URL = (import.meta.env.VITE_OLLAMA_URL as string | undefined) || 'http://127.0.0.1:11434';
+const DEFAULT_URL = (import.meta.env.VITE_OLLAMA_URL as string | undefined) || 'http://127.0.0.1:11435';
 const DEFAULT_MODEL = (import.meta.env.VITE_OLLAMA_MODEL as string | undefined) || 'qwen3:32b';
 const DEFAULT_GATEWAY = (import.meta.env.VITE_LLM_GATEWAY_URL as string | undefined)
   || (import.meta.env.VITE_OLLAMA_URL as string | undefined)

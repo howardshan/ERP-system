@@ -25,6 +25,9 @@
 | BR-SC-05 | 文件库文件只存在模型主机本地磁盘（默认 `C:\ERP-Uploads`，环境变量 `ERP_UPLOAD_DIR` 可改），不上传 Supabase 或任何云端。文件库**没有删除 / 移动 / 改名接口**，上传即永久保留（与「不删除不移动现有资料」的规则一致）。 |
 | BR-SC-06 | 文件库访问权限：列表与下载需 `supply_chain.documents.view`，上传需 `supply_chain.documents.upload`（以 view 为前提）。仅允许文档 / 图片 / 视频 / 音频 / 压缩包的白名单扩展名（其他 415），单文件最大 5 GB（超出 413），空文件拒绝（400）。 |
 | BR-SC-07 | Claude（开发助手）不得读取上传文件夹：用户级 `~/.claude/settings.json` 的 `permissions.deny` 已加 `Read(//C:/ERP-Uploads/**)`、`Edit(//C:/ERP-Uploads/**)`（及 `//c/` 写法）。该规则拦截 Claude 的文件工具及涉及该路径的命令，不是操作系统级隔离；网关进程自身读写不受影响。 |
+| BR-SC-08 | Agent 只说知道的：数字 / 批次 / 日期 / 状态必须来自工具结果或档案，查不到就说查不到，推断要标明；指路只能用真实存在的模块名（`agent/RULES.md`、`agent/TOOLS.md`）。日期差由代码预先算好（`*_days_ago` / `*_days_left`），模型不自己算。 |
+| BR-SC-09 | 数据不出本机：网关拒绝所有 Ollama 云端模型（名称含 `cloud`，返回 403）；agent 拒绝把资料发往任何外部网络或其他 AI。公司真实信息（COMPANY / MEMORY）只放本机 `C:\ERP-Agent`，不进 git、不进网页打包文件。 |
+| BR-SC-10 | 不与 Claude 共享公司数据：Claude 不读取 `C:\ERP-Uploads`、`C:\ERP-Agent`（用户级 deny 规则），不查询真实业务数据；测试和微调一律用 Claude 生成的假数据（另起测试网关，挂假的档案和上传目录），真实数据由用户在本机运行。 |
 
 ## Routes / Screens
 
@@ -43,6 +46,8 @@
 | `scripts/llm-gateway/server.mjs` | LLM Gateway（零依赖 Node）：校验 ERP 登录 + 按路由检查权限：`/api/*` 需 `ai_agent.use` 并转发到 Ollama，`/files` 需 `documents.view/upload`；`npm run llm-gateway` 手动启动 |
 | `scripts/llm-gateway/files.mjs` | 文件库存储 `FileStore`：`<dir>/<YYYY-MM>/<uuid>__<文件名>` + `<uuid>.meta.json`（名称、类型、大小、sha256、上传人、时间）；先流式写 `.part` 再改名，边写边算 sha256；只有 init / save / list / get，没有删除 |
 | `src/services/fileLibraryApi.ts` | 文件库客户端：`listFiles()`（GET /files）、`uploadFile()`（XHR POST /files?name=…，带进度）、`downloadFile()`（GET /files/<id>）；地址取 `getOllamaConfig().gatewayUrl`（默认 `VITE_LLM_GATEWAY_URL` → `VITE_OLLAMA_URL` → `http://127.0.0.1:11435`） |
+| `scripts/llm-gateway/agent.mjs` | Agent 档案加载：按修改时间热加载 md，拼接后插到 agent 对话的 system 消息前；`isCloudModel()` 拦截云端模型 |
+| `scripts/llm-gateway/agent/*.md` | 公开档案（无公司数据，进 git）：`RULES`（运行规则，最高优先级）、`SOUL`（人设：供应链负责人）、`PROCESS`（全流程与预警口径）、`TOOLS`（工具用法、真实模块名、日期规则）；`templates/` 下是 COMPANY / MEMORY 模板 |
 | `scripts/llm-gateway/start-gateway.cmd` | 开机自启用的启动脚本（计划任务调用），日志写到同目录 `gateway.log` |
 | `src/services/supplyChainAgent.ts` | Agent：system prompt、6 个只读工具、工具调用循环 `runAgentTurn()` |
 | `src/locales/{zh,en,es}/supplyChain.json` | i18n 命名空间 `supplyChain` |
@@ -108,3 +113,12 @@
 - **验证（2026-12-14）**：未登录 401（本机与外网）；上传中文文件名 .txt → 201；列表 200、无 `path` 字段；下载 200 且内容与上传一致、文件名正确；`.exe` → 415；空文件 → 400；页面列表正常显示。测试文件 `claude-上传测试.txt`（56 B）因无删除接口保留在库中。
 - **注意**：开机自启计划任务停止时不会结束 node 子进程，更新网关代码后需结束占用 11435 端口的 node 进程再启动任务。
 - **下一步（未做）**：让本地模型读取文档 / 视频（文本抽取、音视频转写），设计待确认。
+
+## Agent 档案（soul.md 等，2026-12-14）
+
+- **目的**：把本地模型配置成「供应链负责人」，负责从接单到出货的整条链路；人设与规则不写死在前端，改 md 即可，网关按修改时间热加载，无需重启。
+- **拼接顺序**（网关在 `/api/chat` 的第一条 system 消息前插入）：RULES → SOUL → PROCESS → TOOLS → COMPANY → MEMORY → 前端的日期 / 语言 / 兜底规则。没有 system 消息的请求（如「本地大模型」页的快速测试）不插入。
+- **私有档案**：`C:\ERP-Agent\COMPANY.md`（公司情况）、`MEMORY.md`（管理层决定、经验教训、标准问答）。首次启动从模板复制，之后网关不再覆盖；由用户在本机填写维护，模型只读。环境变量 `ERP_AGENT_DIR` 可改位置。
+- **前端**：`systemPrompt()` 只保留日期、语言和最基本规则；默认地址改为网关 `http://127.0.0.1:11435`（直连 Ollama :11434 仍可用，但不带档案）。
+- **测试方法（假数据）**：另起测试网关 `LLM_GATEWAY_PORT=11436`，`ERP_AGENT_DIR` / `ERP_UPLOAD_DIR` 指向临时目录里的假档案；不传 tools，用伪造的工具结果（FAKE-SKU / FAKE-L 批次）。结果：云端模型 403 ✅；被问到没有数据的指标回答「查不到」✅；要求外发资料被拒 ✅；按天龄红黄绿、FIFO 排出库优先级，on_hold 批次不出库 ✅。发现模型自己算日期差多算 1 天 → 改为代码预算天数（BR-SC-08）。
+- **已知限制**：工具目前只有仓库库存（且仓库表暂无数据）；QC、生产日报、包装、出货还没有工具，agent 会如实说「查不到」。读取文件库里的文档 / 视频也尚未实现。

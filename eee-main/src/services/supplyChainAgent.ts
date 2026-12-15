@@ -156,15 +156,44 @@ const TOOLS: Tool[] = [
 
 export const AGENT_TOOL_NAMES = TOOLS.map(t => t.def.function.name);
 
+/**
+ * Local models are unreliable at date arithmetic, so every date field in a
+ * tool result gets a computed companion: `<field>_days_ago` for past dates,
+ * `<field>_days_left` for future ones (whole calendar days, local time).
+ */
+const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
+function dayDiff(iso: string): number {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((Date.UTC(y, m - 1, d) - today) / 86_400_000);
+}
+export function withDayCounts(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withDayCounts);
+  if (!v || typeof v !== 'object') return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+    out[k] = withDayCounts(val);
+    if (typeof val === 'string' && DATE_RE.test(val) && /(_at|_date|date)$/.test(k)) {
+      const diff = dayDiff(val);
+      if (diff <= 0) out[`${k}_days_ago`] = -diff;
+      else out[`${k}_days_left`] = diff;
+    }
+  }
+  return out;
+}
+
 function systemPrompt(lang: string) {
   const today = new Date().toISOString().slice(0, 10);
   const langName = lang.startsWith('zh') ? 'Simplified Chinese' : lang.startsWith('es') ? 'Mexican Spanish' : 'English';
+  // Persona, rules and company knowledge are added by the LLM gateway
+  // (scripts/llm-gateway/agent/*.md + private C:\\ERP-Agent), never shipped in
+  // the web bundle. This part only carries per-request context and a fallback.
   return [
-    'You are the Supply Chain assistant inside a pet-food manufacturing ERP.',
+    'You are the Supply Chain Lead assistant inside the company ERP.',
     `Today is ${today}. Always answer in ${langName}.`,
-    'Use the provided tools to look up real data before answering questions about items, stock, lots, expiry, receipts or inventory movements. Never invent numbers.',
-    'You are read-only: you cannot create, change or delete anything. If asked to, explain what the user should do in the ERP instead.',
-    'If a tool returns an error or no rows, say so plainly. Keep answers concise; use short tables or bullet lists for data.',
+    'Only state facts that come from tool results or your profile. If you do not know, say so — never guess or invent numbers.',
+    'You are read-only: you cannot create, change, move or delete anything.',
   ].join('\n');
 }
 
@@ -202,7 +231,7 @@ export async function runAgentTurn(
       try {
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         const result = await tool.run(args);
-        content = JSON.stringify(result);
+        content = JSON.stringify(withDayCounts(result));
       } catch (e) {
         ok = false;
         content = JSON.stringify({ error: e instanceof Error ? e.message : String(e) });
