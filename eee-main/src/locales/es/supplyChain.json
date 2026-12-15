@@ -36,7 +36,31 @@
     "emptyReply": "(El modelo no devolvió texto)",
     "offline": "No se puede conectar al servidor del modelo local en {{url}}. Verifica que Ollama esté corriendo en esta computadora.",
     "privacyNote": "Toda la inferencia se ejecuta en esta máquina; no se envían datos a ningún servicio de IA externo.",
-    "noPermission": "No tienes permiso para usar el agente IA. Pide a un administrador que otorgue \"Supply Chain · AI Agent · Use AI Agent\" en Usuarios y Autenticación."
+    "noPermission": "No tienes permiso para usar el agente IA. Pide a un administrador que otorgue \"Supply Chain · AI Agent · Use AI Agent\" en Usuarios y Autenticación.",
+    "chats": {
+      "new": "Nueva conversación",
+      "untitled": "Nueva conversación",
+      "rename": "Renombrar",
+      "archive": "Archivar (ocultar)",
+      "restore": "Restaurar",
+      "hideList": "Ocultar lista",
+      "showList": "Mostrar lista",
+      "none": "Aún no hay conversaciones.",
+      "noArchived": "No hay conversaciones archivadas.",
+      "showArchived": "Archivadas ({{n}})",
+      "backToActive": "Volver a las conversaciones",
+      "storedHere": "Las conversaciones se guardan en este navegador de esta computadora, solo para usted; no aparecen en otra computadora o navegador.",
+      "saveError": "No se pudieron guardar las conversaciones (almacenamiento lleno): {{error}}. Archive las que ya no use e intente de nuevo.",
+      "archivedNote": "Esta conversación está archivada. Preguntar aquí inicia una nueva; restáurela desde la lista para continuarla."
+    },
+    "memory": {
+      "title": "Memoria de la conversación",
+      "use": "Memoria {{pct}}%",
+      "compactNow": "Ordenar ahora",
+      "compacted": "La conversación se alargó: la parte anterior se resumió y el asistente la sigue recordando.",
+      "explain": "El modelo solo puede leer cierta cantidad a la vez. Las preguntas y respuestas anteriores se resumen abajo ({{turns}} turnos hasta ahora); las recientes se guardan tal cual. Memoria en uso: {{pct}}%. El resumen solo usa lo dicho; no agrega nada nuevo.",
+      "noSummary": "Aún no hay resumen: todas las preguntas y respuestas se guardan tal cual."
+    }
   },
   "model": {
     "title": "Modelo local",

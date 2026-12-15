@@ -34,13 +34,14 @@
 | BR-SC-14 | 采购数据只读：采购部的 MRP Excel 表由模型主机按 `MRP_FILE` 只读打开，网关和 agent 都不写这个文件；查询接口 `/mrp/*` 需 `ai_agent.use`。回答带表格最后保存时间（`as_of`）。供应商邮箱、电话等联系方式不返回给 agent。`npm run agent:mrp-check` 只打印认出的表名、列名和行数，不打印任何单元格内容（Claude 只看这个输出，不打开真表）。 |
 | BR-SC-16 | 采购数据以 ERP 数据库为准（M-176，2026-12-15 用户决定）：MRP 表导入后在 ERP 里维护。表 `mrp_item` / `mrp_po_line` / `mrp_vendor` / `mrp_item_vendor` / `sc_dataset` / `sc_dataset_row` **只能新增和修改，不能删除**（没有 DELETE 策略，DELETE / TRUNCATE 权限已收回）；每次有内容变化的修改，旧值和新值都写进 `sc_change_log`。权限：`purchasing.view` 读、`purchasing.edit` 新增 / 修改、`purchasing.import` 导入，由 RLS（`sc_has_perm()`）在数据库里强制。供应商联系方式只在「供应商」页显示，AI 助手的工具不返回。 |
 | BR-SC-17 | 导入表格：模型主机上的网关读取 MRP 表（`MRP_FILE`）或文件库里的 .xlsx / .xlsm / .csv，用**导入人自己的登录身份**写库（不用 service key）。默认「只补新增」：数据库里已有的记录不动；「用表格覆盖」才更新已有记录（旧值进修改记录）。每一页表格都完整存成数据表；同一页再导入是新增一个版本，旧版本保留并标记为旧。网关日志只记数量。有密码保护的 Excel（加密文件）读不了，导入页会直接提示「有密码保护」，需要另存一份不带密码的再导入。 |
+| BR-SC-19 | AI 助手多对话与记忆（2026-12-15）：每个用户可以开多个对话（新建 / 切换 / 改名 / 归档，不删除），对话保存在本机浏览器（`localStorage`，按登录用户分开，换电脑看不到），切到别的对话时原对话继续运行，同一浏览器的其他标签页会同步。记忆：模型一次只能看 16k token，聊天记录预算 6000 token；每次提问前先把较早轮次的工具结果缩短（后面的回答已经用过它），仍超预算就由本机模型把较早的轮次整理成摘要（只根据对话内容，不加入新信息），最近 2 轮原样保留；摘要随系统提示一起发给模型。可在「对话记忆」里查看摘要、手动「现在整理」。摘要请求不带系统消息，所以网关不会加上助手人设。 |
 | BR-SC-15 | 文件检索只在本机：检索索引由本机 Ollama 的向量模型（`EMBED_MODEL`，默认 bge-m3）生成，存放在 `C:\ERP-Agent\doc-index\`（私有 agent 目录，Claude 不读），不出本机；查询接口 `/docs/search` 需 `documents.view`。agent 引用文件内容时必须写明出处文件名，片段里没有答案就说查不到。 |
 
 ## Routes / Screens
 
 | screen | File | Description |
 |---|---|---|
-| `agent`（默认） | `src/pages/supplyChain/AgentChatPage.tsx` | AI 助手聊天界面：示例问题、显示工具调用过程、Markdown 表格回答、停止 / 清空；需权限 `supply_chain.ai_agent.use` |
+| `agent`（默认） | `src/pages/supplyChain/AgentChatPage.tsx` | AI 助手聊天界面：左侧对话列表（多个对话，新建 / 改名 / 归档，BR-SC-19），示例问题、显示工具调用过程、Markdown 表格回答、停止；「记忆 N%」打开对话记忆（摘要、现在整理）；需权限 `supply_chain.ai_agent.use` |
 | `materials` | `src/pages/supplyChain/purchasing/MaterialsPage.tsx` | 物料（MRP）：用量、现有库存、在途、可用月数；另外从最新导入的 MRP 表那一页（数据表里表头含 Item# 和 Current Inv 的当前版本）按物料号取出交期、MOQ、保质期、建议订购量显示在列表里，点物料号可展开这一行的全部栏位（含未来几个月的在途 / 期初库存）；这些栏位只读，要改到「数据表」里改；新增 / 修改（物料号建好后不能改）；需 `purchasing.view`，录入需 `purchasing.edit` |
 | `pos` | `src/pages/supplyChain/purchasing/PurchaseOrdersPage.tsx` | 采购单：未到齐 / 全部、搜索；新增 / 修改（收货时改已到数量和状态） |
 | `vendors` | `src/pages/supplyChain/purchasing/VendorsPage.tsx` | 供应商：供货关系（物料 / 原料 → 供应商、交期、MOQ、主供应商）和供应商联系方式两个分页 |
@@ -67,6 +68,8 @@
 | `scripts/llm-gateway/docindex.mjs` / `index-docs.mjs` | 文件检索：分段（约 900 字，重叠 150 字）→ 本机 bge-m3 向量 → 每个文件一个索引文件（按 sha256 增量）；查询 = 向量相似度 + 问题里原词 / 编号的小幅加分；`npm run agent:index-docs` 手动更新 |
 | `scripts/llm-gateway/config.mjs` | 脚本共用配置：进程环境变量优先，其次 `.env.local` |
 | `src/services/agentGatewayApi.ts` | 前端调网关的 `/docs/search` |
+| `src/services/agentMemory.ts` | 对话记忆（纯逻辑，可用假模型测试）：估算 token、缩短旧工具结果、超预算时把较早轮次整理成摘要（`prepare` / `compact`）、记忆提示词 |
+| `src/services/agentChats.ts` | 多对话存储（按用户存 localStorage、跨标签页同步、归档）和发送流程（先整理记忆 → `runAgentTurn` 带摘要） |
 | `src/services/purchasingApi.ts` | 采购数据读写（Supabase，用户自己的登录身份）、导入（网关 `/import`）、AI 助手采购工具 `mrpQuery()` |
 | `src/pages/supplyChain/purchasing/ui.tsx` | 采购页面共用：页头、搜索框、编辑弹窗（不用 window.confirm / alert） |
 | `scripts/llm-gateway/importer.mjs` | 导入：`buildImport()`（表格 → 写入计划，纯函数）、`writeImport()`（经 PostgREST 按批 500 行写入）、CSV 解析、通用表头识别 |
@@ -193,7 +196,7 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 
 - **入口**：供应链 → 自测 → 「运行全部自测」，或每项的「只跑这一项」。模型主机上也可以 `npm run agent:selftest`（`-- 2` 只跑第 2 项）。
 - **清单即剧本**：`scripts/llm-gateway/selftest/SELFTEST.md` 里每个 `## n. 标题` + `脚本：\`xxx.test.mjs\`` 就是一项；网关 `GET /selftest` 解析清单并返回上次结果，`POST /selftest/run[?step=n]` 启动（同一时间只跑一次，409）。只允许运行 selftest 目录里的 `*.test.mjs`。
-- **现有 10 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）、采购表检查与文件检索（本机 bge-m3）、导入表格（假表格 + 假数据库接口）。
+- **现有 12 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）、采购表检查与文件检索（本机 bge-m3）、导入表格（假表格 + 假数据库接口）、对话记忆（假对话：整理逻辑 + 本机 32B 摘要与追问）。
 - **自测发现并修复的问题**：
   - `withDayCounts` 对时间戳用 UTC 日期，晚上 6 点（芝加哥）以后天数少算一天 → 时间戳改按本地日期计算（纯日期不变）。
   - Word 表格单元格被拆成多行 → 同一行单元格用制表符连在一行。

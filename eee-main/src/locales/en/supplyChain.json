@@ -36,7 +36,31 @@
     "emptyReply": "(The model returned no text)",
     "offline": "Cannot reach the local model server at {{url}}. Make sure Ollama is running on this computer.",
     "privacyNote": "All inference runs on this machine — no data is sent to any external AI service.",
-    "noPermission": "You do not have permission to use the AI agent. Ask an admin to grant \"Supply Chain · AI Agent · Use AI Agent\" in Users & Authentication."
+    "noPermission": "You do not have permission to use the AI agent. Ask an admin to grant \"Supply Chain · AI Agent · Use AI Agent\" in Users & Authentication.",
+    "chats": {
+      "new": "New chat",
+      "untitled": "New chat",
+      "rename": "Rename",
+      "archive": "Archive (hide)",
+      "restore": "Restore",
+      "hideList": "Hide chat list",
+      "showList": "Show chat list",
+      "none": "No chats yet.",
+      "noArchived": "No archived chats.",
+      "showArchived": "Archived ({{n}})",
+      "backToActive": "Back to chats",
+      "storedHere": "Chats are kept in this browser on this computer, only for you; they do not follow you to another computer or browser.",
+      "saveError": "Chats could not be saved (browser storage is full): {{error}}. Archive chats you no longer need and try again.",
+      "archivedNote": "This chat is archived. Asking here starts a new chat; restore it from the list to continue it."
+    },
+    "memory": {
+      "title": "Chat memory",
+      "use": "Memory {{pct}}%",
+      "compactNow": "Tidy up now",
+      "compacted": "The chat got long, so the earlier part was turned into a summary — the assistant still remembers it.",
+      "explain": "The model can only read so much at once. Earlier questions and answers are folded into the summary below ({{turns}} turns so far); recent ones are kept word for word. Memory in use: {{pct}}%. The summary only uses what was said — nothing new is added.",
+      "noSummary": "No summary yet: every question and answer is still kept word for word."
+    }
   },
   "model": {
     "title": "Local Model",

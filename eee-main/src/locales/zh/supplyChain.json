@@ -36,7 +36,31 @@
     "emptyReply": "(模型没有返回内容)",
     "offline": "连不上本地模型服务 {{url}}。请确认 Ollama 已在这台电脑上运行。",
     "privacyNote": "所有推理都在本机完成,数据不会发送到任何外部 AI 服务。",
-    "noPermission": "你没有使用 AI 助手的权限,请联系管理员在「用户与权限」中授予「供应链 · AI Agent · Use AI Agent」。"
+    "noPermission": "你没有使用 AI 助手的权限,请联系管理员在「用户与权限」中授予「供应链 · AI Agent · Use AI Agent」。",
+    "chats": {
+      "new": "新对话",
+      "untitled": "新对话",
+      "rename": "改名",
+      "archive": "归档（隐藏）",
+      "restore": "恢复",
+      "hideList": "收起对话列表",
+      "showList": "展开对话列表",
+      "none": "还没有对话。",
+      "noArchived": "没有归档的对话。",
+      "showArchived": "已归档（{{n}}）",
+      "backToActive": "返回对话列表",
+      "storedHere": "对话保存在这台电脑的浏览器里，只有你登录时看得到；换电脑或换浏览器看不到。",
+      "saveError": "对话没能保存（浏览器存储已满）：{{error}}。可以把不用的对话归档后再试。",
+      "archivedNote": "这个对话已归档。在这里提问会开一个新对话；要接着聊，先在列表里恢复它。"
+    },
+    "memory": {
+      "title": "对话记忆",
+      "use": "记忆 {{pct}}%",
+      "compactNow": "现在整理",
+      "compacted": "对话较长，已把较早的内容整理成摘要，助手仍然记得。",
+      "explain": "模型一次能看的内容有限。较早的问答会自动整理成下面的摘要（已整理 {{turns}} 轮），最近的问答原样保留；当前用了记忆额度的 {{pct}}%。摘要只根据对话内容写，不会加入新的信息。",
+      "noSummary": "还没有摘要：目前所有问答都原样保留。"
+    }
   },
   "model": {
     "title": "本地大模型",

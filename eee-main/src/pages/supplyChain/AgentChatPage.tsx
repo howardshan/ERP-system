@@ -1,174 +1,239 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Bot, Send, Square, Trash2, Wrench, User, AlertCircle, Cpu } from 'lucide-react';
-import { getOllamaConfig, getOllamaVersion, type OllamaMessage } from '../../services/ollamaApi';
-import { runAgentTurn, type AgentEvent } from '../../services/supplyChainAgent';
-
-interface ChatItem {
-  kind: 'user' | 'assistant' | 'tool' | 'error';
-  text: string;
-}
+import {
+  Bot, Send, Square, Wrench, User, AlertCircle, Cpu, Plus, MessageSquare, Archive, ArchiveRestore,
+  Pencil, Brain, Loader2, PanelLeftClose, PanelLeftOpen, Check, X,
+} from 'lucide-react';
+import { cn } from '../../lib/utils';
+import { getOllamaConfig, getOllamaVersion } from '../../services/ollamaApi';
+import {
+  useChats, initChats, createChat, renameChat, setArchived, sendMessage, stopChat, compactNow, memoryUse, type Chat,
+} from '../../services/agentChats';
 
 export default function AgentChatPage({ onOpenModel }: { onOpenModel: () => void }) {
   const { t, i18n } = useTranslation('supplyChain');
-  const [items, setItems] = useState<ChatItem[]>([]);
-  const [history, setHistory] = useState<OllamaMessage[]>([]);
+  const { chats, running, saveError, userKey } = useChats();
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [listOpen, setListOpen] = useState(true);
+  const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
+  const [showMemory, setShowMemory] = useState(false);
   const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState<boolean | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const cfg = getOllamaConfig();
 
-  useEffect(() => {
-    getOllamaVersion().then(() => setOnline(true)).catch(() => setOnline(false));
-  }, []);
+  useEffect(() => { initChats(); }, []);
+  useEffect(() => { getOllamaVersion().then(() => setOnline(true)).catch(() => setOnline(false)); }, []);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [items, busy]);
+  const visible = useMemo(() => chats.filter(c => c.archived === showArchived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [chats, showArchived]);
+  const chat: Chat | undefined = chats.find(c => c.id === activeId) ?? chats.filter(c => !c.archived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const busy = chat ? !!running[chat.id] : false;
+
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [chat?.items.length, busy]);
+
+  const labels = { compacted: t('agent.memory.compacted'), stopped: t('agent.stopped'), error: t('agent.error'), empty: t('agent.emptyReply') };
 
   async function send(text: string) {
-    const q = text.trim();
-    if (!q || busy) return;
+    if (!text.trim() || !userKey) return;
+    const id = chat && !chat.archived ? chat.id : createChat();
+    setActiveId(id);
     setInput('');
-    setItems(prev => [...prev, { kind: 'user', text: q }]);
-    const nextHistory: OllamaMessage[] = [...history, { role: 'user', content: q }];
-    setBusy(true);
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    try {
-      const onEvent = (e: AgentEvent) => {
-        if (e.type === 'tool_call') {
-          setItems(prev => [...prev, { kind: 'tool', text: `${e.name}(${JSON.stringify(e.args)})` }]);
-        } else if (!e.ok) {
-          setItems(prev => [...prev, { kind: 'tool', text: `${e.name} ✗ ${e.summary}` }]);
-        }
-      };
-      const { reply, messages } = await runAgentTurn(nextHistory, i18n.resolvedLanguage ?? 'en', onEvent, ctrl.signal);
-      setHistory(messages);
-      setItems(prev => [...prev, { kind: 'assistant', text: reply.content || t('agent.emptyReply') }]);
-      setOnline(true);
-    } catch (e) {
-      const aborted = ctrl.signal.aborted;
-      setHistory(nextHistory);
-      setItems(prev => [...prev, {
-        kind: 'error',
-        text: aborted ? t('agent.stopped') : `${t('agent.error')}: ${e instanceof Error ? e.message : String(e)}`,
-      }]);
-      if (!aborted) setOnline(false);
-    } finally {
-      setBusy(false);
-      abortRef.current = null;
-    }
+    try { await sendMessage(id, text, i18n.resolvedLanguage ?? 'en', labels); setOnline(true); } catch { setOnline(false); }
   }
 
-  function clear() {
-    setItems([]);
-    setHistory([]);
-  }
+  function newChat() { setActiveId(createChat()); setInput(''); setShowArchived(false); }
 
   const examples = t('agent.examples', { returnObjects: true }) as unknown as string[];
+  const use = chat ? memoryUse(chat) : 0;
 
   return (
-    <div className="h-full flex flex-col max-w-4xl mx-auto w-full">
-      {/* Status bar */}
-      <div className="px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2"><Bot size={20} className="text-sky-600" /> {t('agent.title')}</h1>
-          <p className="text-xs text-slate-500 mt-0.5">{t('agent.subtitle')}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={onOpenModel} className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border bg-white text-slate-600 hover:bg-slate-50">
-            <span className={`w-2 h-2 rounded-full ${online === null ? 'bg-slate-300' : online ? 'bg-emerald-500' : 'bg-red-500'}`} />
-            <Cpu size={12} /> {cfg.model}
-          </button>
-          <button onClick={clear} disabled={busy || items.length === 0} title={t('agent.clear')} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30">
-            <Trash2 size={15} />
-          </button>
-        </div>
-      </div>
-
-      {online === false && (
-        <div className="mx-4 sm:mx-6 mb-3 flex items-start gap-2 text-xs bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2">
-          <AlertCircle size={14} className="shrink-0 mt-0.5" />
-          <span>{t('agent.offline', { url: cfg.baseUrl })}</span>
-        </div>
+    <div className="h-full flex min-h-0">
+      {/* Conversation list */}
+      {listOpen && (
+        <aside className="w-60 shrink-0 border-r border-slate-200 bg-white/60 flex flex-col min-h-0">
+          <div className="p-3 flex items-center gap-2">
+            <button onClick={newChat} className="flex-1 flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white">
+              <Plus size={14} /> {t('agent.chats.new')}
+            </button>
+            <button onClick={() => setListOpen(false)} title={t('agent.chats.hideList')} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"><PanelLeftClose size={15} /></button>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto px-2 space-y-0.5">
+            {visible.map(c => {
+              const active = c.id === chat?.id;
+              if (editing?.id === c.id) {
+                return (
+                  <form key={c.id} onSubmit={e => { e.preventDefault(); renameChat(c.id, editing.title); setEditing(null); }} className="flex items-center gap-1 px-1 py-1">
+                    <input autoFocus value={editing.title} onChange={e => setEditing({ id: c.id, title: e.target.value })}
+                      onKeyDown={e => { if (e.key === 'Escape') setEditing(null); }}
+                      className="flex-1 min-w-0 px-2 py-1 text-xs border border-sky-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-200" />
+                    <button type="submit" className="p-1 text-emerald-600"><Check size={13} /></button>
+                    <button type="button" onClick={() => setEditing(null)} className="p-1 text-slate-400"><X size={13} /></button>
+                  </form>
+                );
+              }
+              return (
+                <div key={c.id} className={cn('group flex items-center gap-1 rounded-lg', active ? 'bg-sky-50' : 'hover:bg-slate-100')}>
+                  <button onClick={() => { setActiveId(c.id); setShowMemory(false); }} className="flex-1 min-w-0 flex items-center gap-2 px-2 py-2 text-left">
+                    {running[c.id] ? <Loader2 size={13} className="shrink-0 animate-spin text-sky-600" /> : <MessageSquare size={13} className={cn('shrink-0', active ? 'text-sky-600' : 'text-slate-400')} />}
+                    <span className={cn('truncate text-xs', active ? 'text-sky-900 font-semibold' : 'text-slate-700')}>{c.title || t('agent.chats.untitled')}</span>
+                  </button>
+                  <div className="hidden group-hover:flex items-center pr-1">
+                    <button onClick={() => setEditing({ id: c.id, title: c.title })} title={t('agent.chats.rename')} className="p-1 text-slate-400 hover:text-slate-700"><Pencil size={12} /></button>
+                    <button onClick={() => setArchived(c.id, !c.archived)} disabled={!!running[c.id]} title={c.archived ? t('agent.chats.restore') : t('agent.chats.archive')} className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30">
+                      {c.archived ? <ArchiveRestore size={12} /> : <Archive size={12} />}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {visible.length === 0 && <p className="text-[11px] text-slate-400 px-2 py-3">{showArchived ? t('agent.chats.noArchived') : t('agent.chats.none')}</p>}
+          </div>
+          <div className="p-3 border-t border-slate-200 space-y-1">
+            <button onClick={() => setShowArchived(v => !v)} className="text-[11px] text-slate-500 hover:text-slate-800 flex items-center gap-1.5">
+              <Archive size={12} /> {showArchived ? t('agent.chats.backToActive') : t('agent.chats.showArchived', { n: chats.filter(c => c.archived).length })}
+            </button>
+            <p className="text-[10px] text-slate-400 leading-snug">{t('agent.chats.storedHere')}</p>
+            {saveError && <p className="text-[10px] text-red-600 leading-snug">{t('agent.chats.saveError', { error: saveError })}</p>}
+          </div>
+        </aside>
       )}
 
-      {/* Messages */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 space-y-3 pb-4">
-        {items.length === 0 && (
-          <div className="pt-8 text-center">
-            <p className="text-sm text-slate-500 mb-4">{t('agent.empty')}</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {Array.isArray(examples) && examples.map(ex => (
-                <button key={ex} onClick={() => send(ex)} className="text-xs px-3 py-1.5 rounded-full border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100">
-                  {ex}
-                </button>
-              ))}
+      <div className="flex-1 min-w-0 flex flex-col max-w-4xl mx-auto w-full">
+        {/* Status bar */}
+        <div className="px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-start gap-2 min-w-0">
+            {!listOpen && (
+              <button onClick={() => setListOpen(true)} title={t('agent.chats.showList')} className="mt-0.5 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"><PanelLeftOpen size={15} /></button>
+            )}
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2"><Bot size={20} className="text-sky-600" /> {t('agent.title')}</h1>
+              <p className="text-xs text-slate-500 mt-0.5 truncate">{chat?.title || t('agent.subtitle')}</p>
             </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {chat && (chat.mem.history.length > 0 || chat.mem.summary) && (
+              <button onClick={() => setShowMemory(v => !v)} title={t('agent.memory.title')}
+                className={cn('flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border bg-white hover:bg-slate-50',
+                  use > 0.85 ? 'text-amber-700 border-amber-300' : 'text-slate-600')}>
+                <Brain size={12} /> {t('agent.memory.use', { pct: Math.min(100, Math.round(use * 100)) })}
+              </button>
+            )}
+            <button onClick={onOpenModel} className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border bg-white text-slate-600 hover:bg-slate-50">
+              <span className={`w-2 h-2 rounded-full ${online === null ? 'bg-slate-300' : online ? 'bg-emerald-500' : 'bg-red-500'}`} />
+              <Cpu size={12} /> {cfg.model}
+            </button>
+          </div>
+        </div>
+
+        {online === false && (
+          <div className="mx-4 sm:mx-6 mb-3 flex items-start gap-2 text-xs bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2">
+            <AlertCircle size={14} className="shrink-0 mt-0.5" />
+            <span>{t('agent.offline', { url: cfg.baseUrl })}</span>
           </div>
         )}
 
-        {items.map((it, i) => {
-          if (it.kind === 'tool') {
+        {/* Memory panel */}
+        {showMemory && chat && (
+          <div className="mx-4 sm:mx-6 mb-3 bg-white border border-slate-200 rounded-xl p-3 text-xs space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-bold text-slate-800 flex items-center gap-1.5"><Brain size={13} className="text-sky-600" /> {t('agent.memory.title')}</p>
+              <button onClick={() => compactNow(chat.id, t('agent.memory.compacted'))} disabled={busy || chat.mem.history.filter(m => m.role === 'user').length < 2}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1">
+                {busy ? <Loader2 size={11} className="animate-spin" /> : <Brain size={11} />} {t('agent.memory.compactNow')}
+              </button>
+            </div>
+            <p className="text-slate-500">{t('agent.memory.explain', { turns: chat.mem.summarizedTurns, pct: Math.min(100, Math.round(use * 100)) })}</p>
+            {chat.mem.summary
+              ? <div className="prose prose-xs max-w-none text-slate-700 bg-slate-50 rounded-lg px-3 py-2"><ReactMarkdown remarkPlugins={[remarkGfm]}>{chat.mem.summary}</ReactMarkdown></div>
+              : <p className="text-slate-400">{t('agent.memory.noSummary')}</p>}
+          </div>
+        )}
+
+        {/* Messages */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 space-y-3 pb-4">
+          {(!chat || chat.items.length === 0) && (
+            <div className="pt-8 text-center">
+              <p className="text-sm text-slate-500 mb-4">{t('agent.empty')}</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {Array.isArray(examples) && examples.map(ex => (
+                  <button key={ex} onClick={() => send(ex)} className="text-xs px-3 py-1.5 rounded-full border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100">
+                    {ex}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {chat?.items.map((it, i) => {
+            if (it.kind === 'tool') {
+              return (
+                <div key={i} className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono pl-9 truncate">
+                  <Wrench size={11} className="shrink-0" /> {it.text}
+                </div>
+              );
+            }
+            if (it.kind === 'memory') {
+              return (
+                <div key={i} className="flex items-center gap-2 text-[11px] text-sky-700 pl-9">
+                  <Brain size={11} className="shrink-0" /> {it.text}
+                </div>
+              );
+            }
+            if (it.kind === 'error') {
+              return <div key={i} className="text-xs text-red-600 pl-9">{it.text}</div>;
+            }
+            const isUser = it.kind === 'user';
             return (
-              <div key={i} className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono pl-9 truncate">
-                <Wrench size={11} className="shrink-0" /> {it.text}
+              <div key={i} className="flex gap-2.5 items-start">
+                <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isUser ? 'bg-slate-200 text-slate-600' : 'bg-sky-100 text-sky-700'}`}>
+                  {isUser ? <User size={14} /> : <Bot size={14} />}
+                </div>
+                <div className={`min-w-0 rounded-xl px-3.5 py-2.5 text-sm ${isUser ? 'bg-white border border-slate-200 text-slate-900 whitespace-pre-wrap' : 'bg-white border border-sky-100 text-slate-800 prose prose-sm max-w-none prose-table:text-xs'}`}>
+                  {isUser ? it.text : <ReactMarkdown remarkPlugins={[remarkGfm]}>{it.text}</ReactMarkdown>}
+                </div>
               </div>
             );
-          }
-          if (it.kind === 'error') {
-            return <div key={i} className="text-xs text-red-600 pl-9">{it.text}</div>;
-          }
-          const isUser = it.kind === 'user';
-          return (
-            <div key={i} className="flex gap-2.5 items-start">
-              <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isUser ? 'bg-slate-200 text-slate-600' : 'bg-sky-100 text-sky-700'}`}>
-                {isUser ? <User size={14} /> : <Bot size={14} />}
-              </div>
-              <div className={`min-w-0 rounded-xl px-3.5 py-2.5 text-sm ${isUser ? 'bg-white border border-slate-200 text-slate-900 whitespace-pre-wrap' : 'bg-white border border-sky-100 text-slate-800 prose prose-sm max-w-none prose-table:text-xs'}`}>
-                {isUser ? it.text : <ReactMarkdown remarkPlugins={[remarkGfm]}>{it.text}</ReactMarkdown>}
-              </div>
+          })}
+
+          {busy && (
+            <div className="flex items-center gap-2 text-xs text-slate-400 pl-9">
+              <div className="w-3 h-3 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" /> {t('agent.thinking')}
             </div>
-          );
-        })}
-
-        {busy && (
-          <div className="flex items-center gap-2 text-xs text-slate-400 pl-9">
-            <div className="w-3 h-3 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" /> {t('agent.thinking')}
-          </div>
-        )}
-        <div ref={endRef} />
-      </div>
-
-      {/* Input */}
-      <form
-        onSubmit={e => { e.preventDefault(); send(input); }}
-        className="px-4 sm:px-6 pb-5 pt-2 border-t border-slate-200 bg-[#faf8f5]"
-      >
-        <div className="flex gap-2 items-end">
-          <textarea
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }}
-            rows={2}
-            placeholder={t('agent.placeholder')}
-            className="flex-1 resize-none px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
-          />
-          {busy ? (
-            <button type="button" onClick={() => abortRef.current?.abort()} className="h-10 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold flex items-center gap-1.5">
-              <Square size={13} /> {t('agent.stop')}
-            </button>
-          ) : (
-            <button type="submit" disabled={!input.trim()} className="h-10 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5">
-              <Send size={13} /> {t('agent.send')}
-            </button>
           )}
+          <div ref={endRef} />
         </div>
-        <p className="text-[10px] text-slate-400 mt-1.5">{t('agent.privacyNote')}</p>
-      </form>
+
+        {/* Input */}
+        <form
+          onSubmit={e => { e.preventDefault(); send(input); }}
+          className="px-4 sm:px-6 pb-5 pt-2 border-t border-slate-200 bg-[#faf8f5]"
+        >
+          {chat?.archived && <p className="text-[11px] text-amber-700 mb-1.5">{t('agent.chats.archivedNote')}</p>}
+          <div className="flex gap-2 items-end">
+            <textarea
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }}
+              rows={2}
+              placeholder={t('agent.placeholder')}
+              className="flex-1 resize-none px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
+            />
+            {busy && chat ? (
+              <button type="button" onClick={() => stopChat(chat.id)} className="h-10 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold flex items-center gap-1.5">
+                <Square size={13} /> {t('agent.stop')}
+              </button>
+            ) : (
+              <button type="submit" disabled={!input.trim() || !userKey} className="h-10 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5">
+                <Send size={13} /> {t('agent.send')}
+              </button>
+            )}
+          </div>
+          <p className="text-[10px] text-slate-400 mt-1.5">{t('agent.privacyNote')}</p>
+        </form>
+      </div>
     </div>
   );
 }

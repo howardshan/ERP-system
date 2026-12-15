@@ -206,8 +206,11 @@ export async function runAgentTurn(
   lang: string,
   onEvent: (e: AgentEvent) => void,
   signal?: AbortSignal,
+  /** Earlier-conversation summary (agentMemory.memoryPrompt), added to the system prompt. */
+  memory = '',
 ): Promise<{ reply: OllamaMessage; messages: OllamaMessage[] }> {
-  const messages: OllamaMessage[] = [{ role: 'system', content: systemPrompt(lang) }, ...history];
+  const system = memory ? `${systemPrompt(lang)}\n\n${memory}` : systemPrompt(lang);
+  const messages: OllamaMessage[] = [{ role: 'system', content: system }, ...history];
   const toolDefs = TOOLS.map(t => t.def);
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
