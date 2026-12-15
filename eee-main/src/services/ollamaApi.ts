@@ -6,7 +6,8 @@
 // adds the agent profile (RULES / SOUL / PROCESS / TOOLS + private COMPANY /
 // MEMORY) and forwards to Ollama. Calling Ollama directly (:11434) still works
 // but then the agent runs without its profile. URL and model are configurable
-// per browser (localStorage), with defaults from VITE_OLLAMA_URL / VITE_OLLAMA_MODEL.
+// per browser (localStorage), with defaults from VITE_OLLAMA_URL / VITE_OLLAMA_MODEL;
+// without those, the website uses the public gateway address and a local copy uses 127.0.0.1.
 
 import { supabase } from '../lib/supabase';
 
@@ -53,18 +54,40 @@ export interface OllamaConfig {
 }
 
 const LS_KEY = 'erp_supply_chain_llm';
-const DEFAULT_URL = (import.meta.env.VITE_OLLAMA_URL as string | undefined) || 'http://127.0.0.1:11435';
+/** The gateway's public address (Tailscale Funnel on the model host). */
+export const PUBLIC_GATEWAY_URL = 'https://howarddesktop.tail42466f.ts.net:8443';
+const LOCAL_GATEWAY_URL = 'http://127.0.0.1:11435';
+
+/** True when the ERP itself runs on this computer (dev server or desktop app), not the website. */
+function pageIsLocal(): boolean {
+  try {
+    const { hostname, protocol } = window.location;
+    return ['localhost', '127.0.0.1', 'tauri.localhost'].includes(hostname) || protocol === 'tauri:';
+  } catch { return true; }
+}
+const isLocalUrl = (u: unknown) => typeof u === 'string' && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(u.trim());
+
+// On the website the browser cannot use the model host's 127.0.0.1, so default to the public address.
+const BUILTIN_URL = pageIsLocal() ? LOCAL_GATEWAY_URL : PUBLIC_GATEWAY_URL;
+const DEFAULT_URL = (import.meta.env.VITE_OLLAMA_URL as string | undefined) || BUILTIN_URL;
 const DEFAULT_MODEL = (import.meta.env.VITE_OLLAMA_MODEL as string | undefined) || 'qwen3:32b';
 const DEFAULT_GATEWAY = (import.meta.env.VITE_LLM_GATEWAY_URL as string | undefined)
   || (import.meta.env.VITE_OLLAMA_URL as string | undefined)
-  || 'http://127.0.0.1:11435';
+  || BUILTIN_URL;
 
 export function getOllamaConfig(): OllamaConfig {
   const fallback: OllamaConfig = { baseUrl: DEFAULT_URL, model: DEFAULT_MODEL, think: false, gatewayUrl: DEFAULT_GATEWAY };
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return fallback;
-    return { ...fallback, ...JSON.parse(raw) };
+    const saved = JSON.parse(raw) as Partial<OllamaConfig>;
+    const cfg = { ...fallback, ...saved };
+    // A 127.0.0.1 address saved earlier cannot work from the website: use the default instead.
+    if (!pageIsLocal()) {
+      if (isLocalUrl(cfg.baseUrl)) cfg.baseUrl = DEFAULT_URL;
+      if (isLocalUrl(cfg.gatewayUrl)) cfg.gatewayUrl = DEFAULT_GATEWAY;
+    }
+    return cfg;
   } catch {
     return fallback;
   }

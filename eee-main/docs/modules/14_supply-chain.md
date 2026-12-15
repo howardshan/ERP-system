@@ -33,7 +33,7 @@
 | BR-SC-13 | 微调数据先用假数据：`finetune/` 生成的训练集和考题全部来自虚构世界（产品 DM-、工单 DWO-、批次 DL-，随机编造），系统提示用假公司档案；工具结果由真实工具代码算出，但只接 `finetune/fake-world.ts`，不连数据库、不读 `C:\ERP-Uploads` / `C:\ERP-Agent`。输出目录 `finetune/out/` 不提交到 git。检查器可选读取本机的屏蔽词文件（`FINETUNE_BLOCKLIST`，例如真实人名），命中时只报行号和编号、不打印原词。对比评测只用本机 Ollama，拒绝云模型。 |
 | BR-SC-14 | 采购数据只读：采购部的 MRP Excel 表由模型主机按 `MRP_FILE` 只读打开，网关和 agent 都不写这个文件；查询接口 `/mrp/*` 需 `ai_agent.use`。回答带表格最后保存时间（`as_of`）。供应商邮箱、电话等联系方式不返回给 agent。`npm run agent:mrp-check` 只打印认出的表名、列名和行数，不打印任何单元格内容（Claude 只看这个输出，不打开真表）。 |
 | BR-SC-16 | 采购数据以 ERP 数据库为准（M-176，2026-12-15 用户决定）：MRP 表导入后在 ERP 里维护。表 `mrp_item` / `mrp_po_line` / `mrp_vendor` / `mrp_item_vendor` / `sc_dataset` / `sc_dataset_row` **只能新增和修改，不能删除**（没有 DELETE 策略，DELETE / TRUNCATE 权限已收回）；每次有内容变化的修改，旧值和新值都写进 `sc_change_log`。权限：`purchasing.view` 读、`purchasing.edit` 新增 / 修改、`purchasing.import` 导入，由 RLS（`sc_has_perm()`）在数据库里强制。供应商联系方式只在「供应商」页显示，AI 助手的工具不返回。 |
-| BR-SC-17 | 导入表格：模型主机上的网关读取 MRP 表（`MRP_FILE`）或文件库里的 .xlsx / .xlsm / .csv，用**导入人自己的登录身份**写库（不用 service key）。默认「只补新增」：数据库里已有的记录不动；「用表格覆盖」才更新已有记录（旧值进修改记录）。每一页表格都完整存成数据表；同一页再导入是新增一个版本，旧版本保留并标记为旧。网关日志只记数量。 |
+| BR-SC-17 | 导入表格：模型主机上的网关读取 MRP 表（`MRP_FILE`）或文件库里的 .xlsx / .xlsm / .csv，用**导入人自己的登录身份**写库（不用 service key）。默认「只补新增」：数据库里已有的记录不动；「用表格覆盖」才更新已有记录（旧值进修改记录）。每一页表格都完整存成数据表；同一页再导入是新增一个版本，旧版本保留并标记为旧。网关日志只记数量。有密码保护的 Excel（加密文件）读不了，导入页会直接提示「有密码保护」，需要另存一份不带密码的再导入。 |
 | BR-SC-15 | 文件检索只在本机：检索索引由本机 Ollama 的向量模型（`EMBED_MODEL`，默认 bge-m3）生成，存放在 `C:\ERP-Agent\doc-index\`（私有 agent 目录，Claude 不读），不出本机；查询接口 `/docs/search` 需 `documents.view`。agent 引用文件内容时必须写明出处文件名，片段里没有答案就说查不到。 |
 
 ## Routes / Screens
@@ -143,7 +143,7 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 - **鉴权流程**（`server.mjs`）：`Authorization: Bearer <token>` → Supabase `/auth/v1/user` 校验 → `erp_user`（`auth_user_id` 对应、`is_active`）→ `user_permission_grant` 中有 `supply_chain / ai_agent / use`。结果按 token 缓存 60 秒。错误：缺 token / 无效 → 401，无权限 → 403，非白名单接口 → 404，非白名单来源 → 403。
 - **CORS**：默认只允许 `localhost`、`127.0.0.1`、`tauri://` 来源；线上 ERP 域名需加到环境变量 `LLM_GATEWAY_ORIGINS`（逗号分隔）。当前已加 `https://www.npicmanage.com`、`https://npicmanage.com`（写在模型主机的 `.env.local`，不进代码库）。被拒绝的来源网址会在 `gateway.log` 里记一行（每个网址只记一次，只记网址），方便新增域名时查。
 - **配置**：Gateway 读取 `eee-main/.env.local` 里的 `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`（与前端相同）；可选 `LLM_GATEWAY_PORT`（默认 11435）、`OLLAMA_URL`（默认 `http://127.0.0.1:11434`）。
-- **前端怎么连**：在「本地大模型」页把服务地址改成公网地址；或在部署环境设置 `VITE_OLLAMA_URL=https://howarddesktop.tail42466f.ts.net:8443`，作为所有浏览器的默认值。
+- **前端怎么连**（2026-12-15 起自动）：从网站打开 ERP 时，默认就用公网地址 `https://howarddesktop.tail42466f.ts.net:8443`；在本机开发或桌面版里打开时默认用 `http://127.0.0.1:11435`。从网站打开时，浏览器里以前存的 127.0.0.1 地址会被自动换成公网地址（从网站上用不了本机地址）。仍可在「本地大模型」页手动改成别的地址，或用环境变量 `VITE_OLLAMA_URL` / `VITE_LLM_GATEWAY_URL` 覆盖默认值（`ollamaApi.ts`）。
 - **日志**：每次 `/api/chat` 打印一行（时间、用户名、状态码、耗时），不记录对话内容。
 - **前提**：模型主机必须开机联网，且 Ollama、Gateway、Tailscale 都在运行。
 - **开机自启**：Windows 计划任务 `ERP LLM Gateway`（当前用户登录 Windows 后 30 秒启动；崩溃后每分钟自动重启）→ `conhost --headless` 运行 `scripts/llm-gateway/start-gateway.cmd`，无窗口，输出追加到 `scripts/llm-gateway/gateway.log`（已 gitignore）。Ollama 和 Tailscale 各自有开机自启。

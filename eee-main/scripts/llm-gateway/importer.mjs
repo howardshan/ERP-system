@@ -51,7 +51,14 @@ export function parseCsv(text) {
 /** Sheets of a spreadsheet file: [{ name, rows: cell[][] }]. */
 export function readSheets(path, fileName = path) {
   if (/\.csv$/i.test(fileName)) return [{ name: fileName.replace(/\.csv$/i, ''), rows: parseCsv(readFileSync(path, 'utf8')) }];
-  if (/\.(xlsx|xlsm)$/i.test(fileName)) return readWorkbook(path);
+  if (/\.(xlsx|xlsm)$/i.test(fileName)) {
+    // A password-protected workbook is an encrypted OLE container, not a zip: say so plainly.
+    const head = readFileSync(path).subarray(0, 4);
+    if (head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0) {
+      throw Object.assign(new Error('this workbook is password-protected (encrypted), so it cannot be read. Save a copy without the password to import it.'), { status: 400 });
+    }
+    return readWorkbook(path);
+  }
   throw Object.assign(new Error('only .xlsx, .xlsm and .csv files can be imported'), { status: 400 });
 }
 
