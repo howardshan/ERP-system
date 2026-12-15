@@ -182,7 +182,13 @@
         "none": "Nada en tránsito"
       },
       "empty": "Aún no hay materiales. Importe el libro MRP o agregue uno.",
-      "footer": "El tránsito con * es el número de la hoja importada; cuando el material tiene líneas de OC se usa su cantidad pendiente."
+      "footer": "El tránsito con * es el número de la hoja importada; cuando el material tiene líneas de OC se usa su cantidad pendiente.",
+      "sheetLead": "Plazo (meses)",
+      "sheetMoq": "MOQ",
+      "sheetShelf": "Vida útil",
+      "sheetSuggested": "Pedido sugerido",
+      "showAll": "Mostrar todas las columnas de esta fila en la hoja MRP",
+      "sheetFrom": "Todas las columnas de la hoja MRP tal como se importó ({{sheet}}, importada {{date}}). Para cambiar estos números, edite esta hoja en Tablas de datos."
     },
     "po": {
       "title": "Órdenes de compra",

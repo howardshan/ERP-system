@@ -192,6 +192,32 @@ export async function listDatasetRows(ds: Dataset, opts: { q?: string; page?: nu
   if (error) throw new Error(error.message);
   return { rows: (data ?? []) as DatasetRow[], total: count ?? 0 };
 }
+/** The full MRP sheet as imported (every column), latest current version, keyed by item code. */
+export interface MrpSheet {
+  dataset: Dataset;
+  columns: { key: string; label: string }[];
+  itemKey: string;
+  byItem: Map<string, Record<string, unknown>>;
+}
+const cleanLabel = (l: string) => l.replace(/\s+/g, ' ').trim();
+export async function getMrpSheet(): Promise<MrpSheet | null> {
+  const { data, error } = await supabase.from('sc_dataset').select('*').eq('is_current', true).order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  const ds = ((data ?? []) as Dataset[]).find(d => {
+    const labels = d.columns.map(c => cleanLabel(c.label).toLowerCase());
+    return labels.some(l => /^item\s*#?$/.test(l)) && labels.includes('current inv');
+  });
+  if (!ds) return null;
+  const itemKey = ds.columns.find(c => /^item\s*#?$/i.test(cleanLabel(c.label)))!.key;
+  const rows = await fetchAll<DatasetRow>(() => supabase.from('sc_dataset_row').select('*').eq('dataset_id', ds.id).order('row_no'));
+  const byItem = new Map<string, Record<string, unknown>>();
+  for (const r of rows) {
+    const code = String(r.data[itemKey] ?? '').trim().toUpperCase();
+    if (code && !byItem.has(code)) byItem.set(code, r.data);
+  }
+  return { dataset: ds, columns: ds.columns.map(c => ({ key: c.key, label: cleanLabel(c.label) })), itemKey, byItem };
+}
+
 export async function saveDatasetRow(ds: Dataset, id: number | null, data: Record<string, unknown>): Promise<void> {
   const { error } = id == null
     ? await supabase.from('sc_dataset_row').insert({ dataset_id: ds.id, data })

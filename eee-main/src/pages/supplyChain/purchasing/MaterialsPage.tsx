@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Boxes, Plus, RefreshCw, Loader2, Pencil } from 'lucide-react';
+import { Boxes, Plus, RefreshCw, Loader2, Pencil, ChevronRight, ChevronDown } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { listItemStatus, saveItem, type MrpItemStatus } from '../../../services/purchasingApi';
-import { PageHeader, SearchBox, ErrorBox, EditDialog, fmtNum, btnPrimary, th, td, type Field } from './ui';
+import { listItemStatus, saveItem, getMrpSheet, type MrpItemStatus, type MrpSheet } from '../../../services/purchasingApi';
+import { PageHeader, SearchBox, ErrorBox, EditDialog, fmtNum, fmtCell, btnPrimary, th, td, type Field } from './ui';
+
+// Columns of the imported MRP sheet worth seeing in the list (matched by header text).
+const SHEET_COLS: { re: RegExp; i18n: string }[] = [
+  { re: /^lead time/i, i18n: 'pur.item.sheetLead' },
+  { re: /^moq$/i, i18n: 'pur.item.sheetMoq' },
+  { re: /^shelf life/i, i18n: 'pur.item.sheetShelf' },
+  { re: /^suggested order/i, i18n: 'pur.item.sheetSuggested' },
+];
 
 export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation('supplyChain');
@@ -12,10 +20,15 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<MrpItemStatus | 'new' | null>(null);
+  const [sheet, setSheet] = useState<MrpSheet | null>(null);
+  const [open, setOpen] = useState<Set<number>>(new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setRows(await listItemStatus()); setError(null); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
+    try {
+      const [items, sh] = await Promise.all([listItemStatus(), getMrpSheet().catch(() => null)]);
+      setRows(items); setSheet(sh); setError(null);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -23,6 +36,11 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
     const s = q.trim().toLowerCase();
     return (rows ?? []).filter(r => !s || r.item_code.toLowerCase().includes(s) || (r.description ?? '').toLowerCase().includes(s));
   }, [rows, q]);
+
+  const sheetCols = useMemo(() => (sheet ? SHEET_COLS.map(c => ({ ...c, col: sheet.columns.find(x => c.re.test(x.label)) })).filter(c => c.col) : []), [sheet]);
+  const sheetRow = (code: string) => sheet?.byItem.get(code.trim().toUpperCase());
+  const toggle = (id: number) => setOpen(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const colCount = 9 + sheetCols.length + (canEdit ? 1 : 0);
 
   const fields: Field[] = [
     { key: 'item_code', label: t('pur.item.code'), required: true, readOnly: editing !== 'new' },
@@ -60,14 +78,22 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
                   <th className={cn(th, 'text-right')}>{t('pur.item.lastMonth')}</th>
                   <th className={cn(th, 'text-right')}>{t('pur.item.months')}</th>
                   <th className={cn(th, 'text-right')}>{t('pur.item.monthsIncoming')}</th>
+                  {sheetCols.map(c => <th key={c.i18n} className={cn(th, 'text-right')}>{t(c.i18n)}</th>)}
                   <th className={th}>{t('pur.updated')}</th>
                   {canEdit && <th className={th} />}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {shown.map(r => (
-                  <tr key={r.id} className="hover:bg-slate-50/60">
-                    <td className={cn(td, 'font-mono text-xs whitespace-nowrap')}>{r.item_code}</td>
+                {shown.map(r => { const sr = sheetRow(r.item_code); return (
+                  <Fragment key={r.id}>
+                  <tr className="hover:bg-slate-50/60">
+                    <td className={cn(td, 'font-mono text-xs whitespace-nowrap')}>
+                      {sr ? (
+                        <button onClick={() => toggle(r.id)} title={t('pur.item.showAll')} className="inline-flex items-center gap-1 hover:text-sky-700">
+                          {open.has(r.id) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{r.item_code}
+                        </button>
+                      ) : <span className="pl-[17px]">{r.item_code}</span>}
+                    </td>
                     <td className={cn(td, 'min-w-[180px]')}>{r.description || '—'}{r.uom ? <span className="text-slate-400 text-xs"> · {r.uom}</span> : null}</td>
                     <td className={cn(td, 'text-right tabular-nums')}>{fmtNum(r.current_inv)}</td>
                     <td className={cn(td, 'text-right tabular-nums')} title={t(`pur.item.incomingSource.${r.incoming_source}`)}>
@@ -77,6 +103,7 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
                     <td className={cn(td, 'text-right tabular-nums text-slate-500')}>{fmtNum(r.last_month_usage)}</td>
                     <td className={cn(td, 'text-right tabular-nums text-slate-500')}>{fmtNum(r.months_of_stock, 1)}</td>
                     <td className={cn(td, 'text-right tabular-nums font-semibold', (r.months_with_incoming ?? 99) < 1 ? 'text-red-600' : (r.months_with_incoming ?? 99) < 2 ? 'text-amber-600' : 'text-slate-800')}>{fmtNum(r.months_with_incoming, 1)}</td>
+                    {sheetCols.map(c => <td key={c.i18n} className={cn(td, 'text-right tabular-nums whitespace-nowrap')}>{sr ? fmtCell(sr[c.col!.key]) || '—' : '—'}</td>)}
                     <td className={cn(td, 'text-xs text-slate-500 whitespace-nowrap')}>{new Date(r.updated_at).toLocaleDateString()}</td>
                     {canEdit && (
                       <td className={td}>
@@ -84,7 +111,23 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
                       </td>
                     )}
                   </tr>
-                ))}
+                  {sr && open.has(r.id) && sheet && (
+                    <tr className="bg-slate-50/70">
+                      <td colSpan={colCount} className="px-4 py-3">
+                        <p className="text-[11px] text-slate-500 mb-2">{t('pur.item.sheetFrom', { sheet: sheet.dataset.source_sheet ?? sheet.dataset.title, date: new Date(sheet.dataset.created_at).toLocaleDateString() })}</p>
+                        <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-1.5 text-xs">
+                          {sheet.columns.filter(c => c.key !== sheet.itemKey).map(c => (
+                            <div key={c.key} className="flex justify-between gap-3 border-b border-slate-200/70 py-0.5">
+                              <dt className="text-slate-500 truncate" title={c.label}>{c.label}</dt>
+                              <dd className="text-slate-800 tabular-nums text-right">{fmtCell(sr[c.key]) || '—'}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                ); })}
               </tbody>
             </table>
             {shown.length === 0 && <p className="text-sm text-slate-500 px-4 py-8 text-center">{rows.length ? t('pur.noMatch') : t('pur.item.empty')}</p>}

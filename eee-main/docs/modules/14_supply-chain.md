@@ -41,7 +41,7 @@
 | screen | File | Description |
 |---|---|---|
 | `agent`（默认） | `src/pages/supplyChain/AgentChatPage.tsx` | AI 助手聊天界面：示例问题、显示工具调用过程、Markdown 表格回答、停止 / 清空；需权限 `supply_chain.ai_agent.use` |
-| `materials` | `src/pages/supplyChain/purchasing/MaterialsPage.tsx` | 物料（MRP）：用量、现有库存、在途、可用月数；新增 / 修改（物料号建好后不能改）；需 `purchasing.view`，录入需 `purchasing.edit` |
+| `materials` | `src/pages/supplyChain/purchasing/MaterialsPage.tsx` | 物料（MRP）：用量、现有库存、在途、可用月数；另外从最新导入的 MRP 表那一页（数据表里表头含 Item# 和 Current Inv 的当前版本）按物料号取出交期、MOQ、保质期、建议订购量显示在列表里，点物料号可展开这一行的全部栏位（含未来几个月的在途 / 期初库存）；这些栏位只读，要改到「数据表」里改；新增 / 修改（物料号建好后不能改）；需 `purchasing.view`，录入需 `purchasing.edit` |
 | `pos` | `src/pages/supplyChain/purchasing/PurchaseOrdersPage.tsx` | 采购单：未到齐 / 全部、搜索；新增 / 修改（收货时改已到数量和状态） |
 | `vendors` | `src/pages/supplyChain/purchasing/VendorsPage.tsx` | 供应商：供货关系（物料 / 原料 → 供应商、交期、MOQ、主供应商）和供应商联系方式两个分页 |
 | `data` | `src/pages/supplyChain/purchasing/DataTablesPage.tsx` | 数据表：导入的每一页表格（及手动新建的表），搜索、分页、新增 / 修改行、加列；可查看旧版本 |

@@ -182,7 +182,13 @@
         "none": "Nothing incoming"
       },
       "empty": "No materials yet. Import the MRP workbook, or add one.",
-      "footer": "Incoming marked * is the sheet's number from the import; once the item has PO lines, the open quantity of those lines is used."
+      "footer": "Incoming marked * is the sheet's number from the import; once the item has PO lines, the open quantity of those lines is used.",
+      "sheetLead": "Lead time (mo)",
+      "sheetMoq": "MOQ",
+      "sheetShelf": "Shelf life",
+      "sheetSuggested": "Suggested order",
+      "showAll": "Show every column of this row in the MRP sheet",
+      "sheetFrom": "Every column of the MRP sheet as imported ({{sheet}}, imported {{date}}). To change these numbers, edit this sheet under Data tables."
     },
     "po": {
       "title": "Purchase orders",
