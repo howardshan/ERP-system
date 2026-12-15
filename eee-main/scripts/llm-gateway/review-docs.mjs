@@ -60,7 +60,7 @@ if (isCloudModel(MODEL)) throw new Error('cloud models are not allowed: document
 
 const NOTES_DIR = join(AGENT_DIR, 'doc-notes');
 const REPORT_DIR = join(AGENT_DIR, 'reports');
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date().toLocaleDateString('sv-SE'); // local YYYY-MM-DD (UTC would be tomorrow in the evening)
 const MEDIA_DIR = join(AGENT_DIR, 'media-text');
 const MEDIA_KINDS = new Set(['video', 'audio', 'image']);
 const ERROR_LOG = join(REPORT_DIR, `doc-review-${today}.errors.log`);

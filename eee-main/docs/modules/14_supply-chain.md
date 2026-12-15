@@ -53,6 +53,7 @@
 | `scripts/llm-gateway/netlock.mjs` | 网络锁：import 后本进程只能连本机（资料审阅和所有自测共用） |
 | `scripts/llm-gateway/selftest/` | 自测：`SELFTEST.md`（清单，网页和命令行都按它执行）、`run.mjs`（运行器）、`lib.mjs`、`*.test.mjs`、`fixtures/`（假数据） |
 | `src/services/selfTestApi.ts` / `src/pages/supplyChain/SelfTestPage.tsx` | 网页「自测」：读取清单、运行全部或单项、显示每项结果 |
+| `scripts/llm-gateway/register-files.mjs` | 登记直接放进 `C:\ERP-Uploads` 的文件（`npm run agent:register-files`）：补写 `.meta.json`，原文件不移动、不复制、不改名 |
 | `scripts/llm-gateway/media.mjs` | 视频 / 音频 / 图片转文字：ffmpeg 抽音轨和截帧 → `transcribe.py` 语音转写 + 本机视觉模型读画面，输出带时间点的文字 |
 | `scripts/llm-gateway/transcribe.py` | 本机语音识别（faster-whisper large-v3-turbo，GPU 不可用时用 CPU），进程内网络锁 |
 | `scripts/llm-gateway/agent.mjs` | Agent 档案加载：按修改时间热加载 md，拼接后插到 agent 对话的 system 消息前；`isCloudModel()` 拦截云端模型 |
@@ -148,6 +149,7 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 
 ## 资料审阅（本地模型读全部资料找缺口，2026-12-14）
 
+- **直接放进文件夹的资料**：文件库清单、下载和资料审阅只认带 `<id>.meta.json` 的文件（网页上传时生成）。直接复制进 `C:\ERP-Uploads` 的文件先运行 `npm run agent:register-files`：逐个算 sha256，给还没登记的文件补写元数据，`path` 指向文件原来的位置（任意子文件夹都可以）。内容已在库里的、空文件、不接受的类型跳过；重复运行不会重复登记；只打印数量。上传者显示为 `folder (registered)`，上传时间取文件修改时间。
 - **运行**：在本机 `eee-main` 下 `npm run agent:review-docs`（读 `.env.local` 的 `ERP_UPLOAD_DIR` / `ERP_AGENT_DIR`，可用 `REVIEW_MODEL` 换模型，默认 qwen3:32b）。
 - **流程**：文件库每份资料提取文本 → 按约 9000 字分段 → 本地模型逐段摘录事实要点 → 写到 `C:\ERP-Agent\doc-notes\<文件 id>.md`（按 sha256 缓存，文件没变不重读）→ 合并摘录 → 对照 PROCESS / TOOLS / COMPANY / MEMORY 写报告 `C:\ERP-Agent\reports\doc-review-<日期>.md`：资料覆盖、按环节的已知与缺口、矛盾、建议写进 COMPANY / MEMORY 的条目、建议补充的资料、未读到的文件清单。
 - **安全（BR-SC-11）**：网络锁覆盖 fetch、http/https、net/tls 套接字；OLLAMA_URL 不是本机或模型名含 cloud 直接退出。报告只是建议，COMPANY.md / MEMORY.md 由用户审核后手动更新，脚本不改档案。
