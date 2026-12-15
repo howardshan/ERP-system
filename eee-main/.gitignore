@@ -13,3 +13,6 @@ src-tauri/gen/
 
 # Python bytecode (scripts/llm-gateway/transcribe.py)
 __pycache__/
+
+# Fine-tune datasets and comparison reports (generated; real data must never be committed)
+scripts/llm-gateway/finetune/out/

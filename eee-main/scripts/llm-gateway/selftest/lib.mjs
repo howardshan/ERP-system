@@ -56,17 +56,17 @@ export async function ollamaReady() {
 
 /**
  * Bundle a TypeScript entry that imports the real agent code, with the ERP API
- * modules swapped for fixtures/fake-erp.ts. Returns the imported module.
+ * modules swapped for fixtures/fake-erp.ts (or another fake module, e.g. the
+ * fine-tune world in finetune/fake-world.ts). Returns the imported module.
  */
-export async function bundleWithFakes(entrySource) {
+export async function bundleWithFakes(entrySource, fake = join(FIXTURES, 'fake-erp.ts')) {
   const { build } = await import('esbuild');
   const dir = await scratch('bundle-' + Math.random().toString(36).slice(2, 8));
   const entry = join(dir, 'entry.ts');
   const out = join(dir, 'out.mjs');
   await writeFile(entry, entrySource
     .replaceAll('@src/', slash(join(REPO_DIR, 'src')) + '/')
-    .replaceAll('@fake-erp', slash(join(FIXTURES, 'fake-erp.ts'))));
-  const fake = join(FIXTURES, 'fake-erp.ts');
+    .replaceAll('@fake-erp', slash(fake)));
   await build({
     entryPoints: [entry], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
     plugins: [{

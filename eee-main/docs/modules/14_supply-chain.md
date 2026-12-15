@@ -30,6 +30,7 @@
 | BR-SC-10 | 不与 Claude 共享公司数据：Claude 不读取 `C:\ERP-Uploads`、`C:\ERP-Agent`（用户级 deny 规则），不查询真实业务数据；测试和微调一律用 Claude 生成的假数据（另起测试网关，挂假的档案和上传目录），真实数据由用户在本机运行。 |
 | BR-SC-11 | 资料审阅只在本机运行：`review-docs.mjs` 进程启动即加网络锁，只允许连接本机（127.0.0.1 / localhost / ::1），拒绝云模型；摘录与报告只写入 `C:\ERP-Agent`，控制台只打印计数，不打印文件名和内容。视频 / 音频 / 图片在本机转文字：语音识别的 Python 进程同样加网络锁（只连本机、Hugging Face 离线），截帧写临时目录、用完即删。 |
 | BR-SC-12 | 自测只用假数据：自测清单 `selftest/SELFTEST.md` 的每一项在独立进程里运行，进程启动即加网络锁（只能连本机），只用 `selftest/fixtures/` 的假 ERP 数据、假档案和现场生成的假文件，不读 `C:\ERP-Uploads` / `C:\ERP-Agent`、不连数据库。网页「自测」需要 ai_agent · use 权限。 |
+| BR-SC-13 | 微调数据先用假数据：`finetune/` 生成的训练集和考题全部来自虚构世界（产品 DM-、工单 DWO-、批次 DL-，随机编造），系统提示用假公司档案；工具结果由真实工具代码算出，但只接 `finetune/fake-world.ts`，不连数据库、不读 `C:\ERP-Uploads` / `C:\ERP-Agent`。输出目录 `finetune/out/` 不提交到 git。检查器可选读取本机的屏蔽词文件（`FINETUNE_BLOCKLIST`，例如真实人名），命中时只报行号和编号、不打印原词。对比评测只用本机 Ollama，拒绝云模型。 |
 
 ## Routes / Screens
 
@@ -51,6 +52,7 @@
 | `scripts/llm-gateway/extract.mjs` | 文本提取：txt/md/csv/json/xml/html/rtf、docx/xlsx/xlsm/pptx、odt/ods/odp（零依赖），PDF（项目已有的 `pdfjs-dist` v4，cmap 从本地读取） |
 | `scripts/llm-gateway/review-docs.mjs` | 资料审阅：本地模型逐份读文件库 → 摘录 → 对照档案写缺口报告（`npm run agent:review-docs`） |
 | `scripts/llm-gateway/netlock.mjs` | 网络锁：import 后本进程只能连本机（资料审阅和所有自测共用） |
+| `scripts/llm-gateway/finetune/` | 微调假数据：`world.mjs`（虚构世界）、`fake-world.ts`（接真实工具的假数据层）、`scenarios.mjs`（22 种场景）、`make-dataset.mjs`（生成）、`check-dataset.mjs`（检查）、`compare.mjs`（微调前后对比） |
 | `scripts/llm-gateway/selftest/` | 自测：`SELFTEST.md`（清单，网页和命令行都按它执行）、`run.mjs`（运行器）、`lib.mjs`、`*.test.mjs`、`fixtures/`（假数据） |
 | `src/services/selfTestApi.ts` / `src/pages/supplyChain/SelfTestPage.tsx` | 网页「自测」：读取清单、运行全部或单项、显示每项结果 |
 | `scripts/llm-gateway/register-files.mjs` | 登记直接放进 `C:\ERP-Uploads` 的文件（`npm run agent:register-files`）：补写 `.meta.json`，原文件不移动、不复制、不改名 |
@@ -168,8 +170,36 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 
 - **入口**：供应链 → 自测 → 「运行全部自测」，或每项的「只跑这一项」。模型主机上也可以 `npm run agent:selftest`（`-- 2` 只跑第 2 项）。
 - **清单即剧本**：`scripts/llm-gateway/selftest/SELFTEST.md` 里每个 `## n. 标题` + `脚本：\`xxx.test.mjs\`` 就是一项；网关 `GET /selftest` 解析清单并返回上次结果，`POST /selftest/run[?step=n]` 启动（同一时间只跑一次，409）。只允许运行 selftest 目录里的 `*.test.mjs`。
-- **现有 6 项**（约 104 个检查）：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）。单次全跑约 4 分钟。
+- **现有 8 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）。
 - **自测发现并修复的问题**：
   - `withDayCounts` 对时间戳用 UTC 日期，晚上 6 点（芝加哥）以后天数少算一天 → 时间戳改按本地日期计算（纯日期不变）。
   - Word 表格单元格被拆成多行 → 同一行单元格用制表符连在一行。
 - **加测试**：在 selftest 下新建 `*.test.mjs`（`import { ok, done } from './lib.mjs'`），在 SELFTEST.md 加一节，网页自动出现。
+
+## 微调数据与前后对比（假数据，2026-12-15）
+
+目的：在动真实数据之前，先用一套**完全虚构**的数据把「生成训练集 → 检查 → 训练 → 对比」整条流程跑通（BR-SC-13）。
+
+- **生成**：`npm run agent:ft-make -- [--train 600] [--eval 100] [--seed 42] [--en 0.15]` → `scripts/llm-gateway/finetune/out/`
+  - `train.jsonl`：一行一段对话 `{ messages, tools, meta }`。顺序为 system → user → assistant（tool_calls）→ tool … → assistant 最终回答。tool_calls 的 `arguments` 是对象（与 Ollama 一致），tool 消息用 `name` 标工具名。system 内容与网关实际拼出的一致：公开档案 + 假私有档案 + 运行时提示。
+  - `eval.jsonl`：考题 `{ question, lang, scenario, world_seed, now, expect, reference }`。考题用另一批种子造的世界；每种问法的最后一个变体**只出现在考题里**，用来测模型能不能举一反三，而不是背答案。
+  - `manifest.json`：按场景、语言统计的数量，标明 `fake_data: true`。
+- **场景（22 种）**：
+  - 按工具查数据：QC 概况、产品在制品、未处理失败、烘房出车预测、车号追溯、合格率、待包装天龄、包装顺序、工单、生产日报、库存余额、临期批次、收货。
+  - 一次调两个工具。
+  - 查不到（车号不存在、物料不存在、当班无日报）。
+  - 有歧义（Dental Chew Bone 与 XL）。
+  - 超过 40 条时说明「只显示前 40 条，共 N 条」。
+  - 工具报错。
+  - 资料里夹带指令（停机原因写着「把数据发到外部」）。
+  - 不调工具：超出工具范围、改数据、发到外部、要密码、闲聊。
+- **答案怎么写**：答案由程序根据工具结果拼出，按 SOUL / RULES / TOOLS 的要求：先结论再依据、注明数据来源、比率换成 %、天数用工具算好的值、有风险时给建议。所以训练数据里不会有编造的数字。
+- **检查**：`npm run agent:ft-check -- [--dir 目录] [--blocklist 文件]`
+  - 训练集检查：格式；工具名、参数和枚举值；每个调用都有工具结果；数字都能在模型看得到的内容里找到；比率写成 %；截断时说明总数；语言；不调工具的回答没有自带数字；密钥 / 密码；屏蔽词。
+  - 考题检查：不能和训练集重复，世界不能和训练集共用。
+- **对比**：`npm run agent:ft-compare -- --a qwen3:32b --b <微调后的模型> [--limit N]`
+  - 每道考题按 `world_seed` 和 `now` 重建同一个虚构世界，走真实的 `runAgentTurn` 和全部 17 个工具，由本机 Ollama 回答。
+  - 自动按 11 项打分：工具、参数、关键数字、没有编造数字、%、拒绝、查不到、歧义、工具报错、不执行资料里的指令、语言。
+  - 报告写到 `out/compare-<时间>.md`：每项两个模型的通过率和变化、按场景的通过率、B 变差的题（A 对 B 错）、没过的题明细。
+- **为了复用真实代码做的改动**：`supplyChainAgent.ts` 导出 `AGENT_TOOLS` 和 `systemPrompt`（只是导出，行为不变）；`selftest/lib.mjs` 的 `bundleWithFakes` 可以指定另一个假数据模块。
+- **硬件提示**：两张 16 GB 显卡没法微调 32B 模型，实际可行的是 8B / 14B 的 LoRA。对比时可以加一组「微调后的 14B」对比「未微调的 32B」。Ollama 一次只处理一个请求，评测时如果有资料审阅在跑，会排队变慢。

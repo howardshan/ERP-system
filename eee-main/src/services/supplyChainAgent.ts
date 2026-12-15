@@ -137,6 +137,8 @@ const TOOLS: Tool[] = [
   ...PROCESS_TOOLS,
 ];
 
+/** All tools the agent can call (also used, with fake data, to build fine-tune examples). */
+export const AGENT_TOOLS: readonly Tool[] = TOOLS;
 export const AGENT_TOOL_NAMES = TOOLS.map(t => t.def.function.name);
 export const AGENT_TOOL_COUNT = TOOLS.length;
 
@@ -176,7 +178,7 @@ export function withDayCounts(v: unknown): unknown {
   return out;
 }
 
-function systemPrompt(lang: string) {
+export function systemPrompt(lang: string) {
   const today = new Date().toISOString().slice(0, 10);
   const langName = lang.startsWith('zh') ? 'Simplified Chinese' : lang.startsWith('es') ? 'Mexican Spanish' : 'English';
   // Persona, rules and company knowledge are added by the LLM gateway
