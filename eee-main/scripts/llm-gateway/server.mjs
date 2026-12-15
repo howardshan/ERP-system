@@ -109,6 +109,14 @@ function originAllowed(origin) {
   } catch { return false; }
 }
 
+// Log each refused browser origin once (the origin only), so a new ERP domain is easy to add to LLM_GATEWAY_ORIGINS.
+const refusedOrigins = new Set();
+function noteRefused(origin) {
+  if (refusedOrigins.has(origin) || refusedOrigins.size > 50) return;
+  refusedOrigins.add(origin);
+  console.log(`${new Date().toISOString()} origin refused (add to LLM_GATEWAY_ORIGINS if it is the ERP site): ${origin}`);
+}
+
 function cors(req, res) {
   const origin = req.headers.origin;
   if (origin && originAllowed(origin)) {
@@ -244,6 +252,7 @@ const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || '/', 'http://gateway');
   const path = reqUrl.pathname;
 
+  if (req.headers.origin && !originAllowed(req.headers.origin)) noteRefused(req.headers.origin);
   if (req.method === 'OPTIONS') {
     res.writeHead(req.headers.origin && originAllowed(req.headers.origin) ? 204 : 403);
     return res.end();

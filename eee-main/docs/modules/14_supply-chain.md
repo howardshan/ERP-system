@@ -141,7 +141,7 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 
 - **公网地址**：`https://howarddesktop.tail42466f.ts.net:8443`（Tailscale Funnel，8443 端口）。同一台机器 443 端口的 Funnel（`/` → `127.0.0.1:8765`）是另一项已有服务，与本模块无关，不要改动。
 - **鉴权流程**（`server.mjs`）：`Authorization: Bearer <token>` → Supabase `/auth/v1/user` 校验 → `erp_user`（`auth_user_id` 对应、`is_active`）→ `user_permission_grant` 中有 `supply_chain / ai_agent / use`。结果按 token 缓存 60 秒。错误：缺 token / 无效 → 401，无权限 → 403，非白名单接口 → 404，非白名单来源 → 403。
-- **CORS**：默认只允许 `localhost`、`127.0.0.1`、`tauri://` 来源；线上 ERP 域名需加到环境变量 `LLM_GATEWAY_ORIGINS`（逗号分隔）。
+- **CORS**：默认只允许 `localhost`、`127.0.0.1`、`tauri://` 来源；线上 ERP 域名需加到环境变量 `LLM_GATEWAY_ORIGINS`（逗号分隔）。当前已加 `https://www.npicmanage.com`、`https://npicmanage.com`（写在模型主机的 `.env.local`，不进代码库）。被拒绝的来源网址会在 `gateway.log` 里记一行（每个网址只记一次，只记网址），方便新增域名时查。
 - **配置**：Gateway 读取 `eee-main/.env.local` 里的 `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`（与前端相同）；可选 `LLM_GATEWAY_PORT`（默认 11435）、`OLLAMA_URL`（默认 `http://127.0.0.1:11434`）。
 - **前端怎么连**：在「本地大模型」页把服务地址改成公网地址；或在部署环境设置 `VITE_OLLAMA_URL=https://howarddesktop.tail42466f.ts.net:8443`，作为所有浏览器的默认值。
 - **日志**：每次 `/api/chat` 打印一行（时间、用户名、状态码、耗时），不记录对话内容。
