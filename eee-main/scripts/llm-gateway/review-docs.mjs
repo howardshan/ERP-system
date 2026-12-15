@@ -3,6 +3,8 @@
  * library and writes a gap report for the Supply Chain agent.
  *
  *   npm run agent:review-docs
+ *   npm run agent:review-docs -- --no-media   (documents only: video / audio /
+ *     images are not converted; media already converted earlier is still used)
  *
  * Privacy (company rules):
  *   - Runs entirely on this machine. The network lock (netlock.mjs) refuses every
@@ -134,7 +136,9 @@ async function cachedMedia(f) {
   const reason = head.match(/^unread: (.*)$/m)?.[1];
   return reason ? { supported: false, reason } : { supported: true, text: rest.join('\n---\n').trim() };
 }
-const media = files.filter(f => MEDIA_KINDS.has(f.kind));
+const NO_MEDIA = process.argv.includes('--no-media');
+const media = NO_MEDIA ? [] : files.filter(f => MEDIA_KINDS.has(f.kind));
+if (NO_MEDIA) say('--no-media: video / audio / images are not converted this run');
 let mi = 0;
 for (const f of media) {
   mi++;
@@ -163,7 +167,7 @@ for (const f of files) {
       continue;
     }
     const full = join(UPLOAD_DIR, ...f.path.split('/'));
-    const ex = MEDIA_KINDS.has(f.kind) ? (await cachedMedia(f)) ?? { supported: false, reason: 'media not converted' } : await extractText(full, f.name);
+    const ex = MEDIA_KINDS.has(f.kind) ? (await cachedMedia(f)) ?? { supported: false, reason: NO_MEDIA ? 'media skipped (--no-media)' : 'media not converted' } : await extractText(full, f.name);
     if (!ex.supported || !ex.text) {
       skipped.push({ name: f.name, kind: f.kind, reason: ex.reason ?? 'no text' });
       say(`file ${done}/${files.length}: not readable yet (${f.kind})`);

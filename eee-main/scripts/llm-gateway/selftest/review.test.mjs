@@ -8,9 +8,9 @@ import { readdir, readFile, copyFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-function runReview(env) {
+function runReview(env, args = []) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [join(GATEWAY_DIR, 'review-docs.mjs')], { env: { ...process.env, ...env } });
+    const p = spawn(process.execPath, [join(GATEWAY_DIR, 'review-docs.mjs'), ...args], { env: { ...process.env, ...env } });
     let out = '';
     p.stdout.on('data', d => (out += d)); p.stderr.on('data', d => (out += d));
     p.on('close', code => resolve({ code, out }));
@@ -53,6 +53,12 @@ try {
 
   const again = await runReview({ ERP_UPLOAD_DIR: libDir, ERP_AGENT_DIR: agentDir, REVIEW_MODEL: MODEL });
   ok(/cached/.test(again.out) && !/part 1\/1 read/.test(again.out), 'second run re-uses notes (no re-reading)');
+
+  // --no-media: a new video is left alone (not converted), documents still reviewed.
+  addLibraryFile(libDir, 'FAKE-新视频.mp4', Buffer.concat([readFileSync(mp4), Buffer.from('x')]), 'video');
+  const noMedia = await runReview({ ERP_UPLOAD_DIR: libDir, ERP_AGENT_DIR: agentDir, REVIEW_MODEL: MODEL }, ['--no-media']);
+  ok(noMedia.code === 0 && /--no-media/.test(noMedia.out) && !/media \d+\/\d+/.test(noMedia.out), '--no-media run skips video conversion', noMedia.out.slice(-400));
+  ok((await readdir(join(agentDir, 'media-text'))).length === 2, '--no-media converted nothing new');
 
   const cloud = await runReview({ ERP_UPLOAD_DIR: libDir, ERP_AGENT_DIR: agentDir, REVIEW_MODEL: 'gpt-oss:120b-cloud' });
   ok(cloud.code !== 0 && /cloud models are not allowed/.test(cloud.out), 'refuses a cloud model');
