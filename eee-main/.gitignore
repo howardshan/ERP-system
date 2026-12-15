@@ -10,3 +10,6 @@ echo "done"
 # Tauri build output
 src-tauri/target/
 src-tauri/gen/
+
+# Python bytecode (scripts/llm-gateway/transcribe.py)
+__pycache__/
