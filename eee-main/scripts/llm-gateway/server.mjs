@@ -29,11 +29,16 @@
  *   POST /files?name=…     upload (raw body, one file per request)   documents · upload
  *   GET  /files/<id>       download        needs documents · view
  * There is no delete / move endpoint on purpose.
+ *
+ * Self-test (needs ai_agent · use; FAKE data only, see selftest/SELFTEST.md):
+ *   GET  /selftest              the steps (parsed from SELFTEST.md) + the last run
+ *   POST /selftest/run[?step=n] start a run (409 if one is running)
  */
 
 import http from 'node:http';
 import { FileStore, ALLOWED_EXTENSIONS, MAX_FILE_BYTES } from './files.mjs';
 import { AgentProfile, isCloudModel, withProfile } from './agent.mjs';
+import { SelfTestRunner } from './selftest/run.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -148,6 +153,7 @@ const files = new FileStore(UPLOAD_DIR);
 await files.init();
 const profile = new AgentProfile(join(here, 'agent'), AGENT_DIR);
 profile.init();
+const selftest = new SelfTestRunner();
 
 function routePermission(method, path) {
   const ollama = OLLAMA_ROUTES.get(`${method} ${path}`);
@@ -155,6 +161,8 @@ function routePermission(method, path) {
   if (path === '/files' && method === 'GET') return { kind: 'files-list', perm: 'documents.view' };
   if (path === '/files' && method === 'POST') return { kind: 'files-upload', perm: 'documents.upload' };
   if (path.startsWith('/files/') && method === 'GET') return { kind: 'files-get', perm: 'documents.view' };
+  if (path === '/selftest' && method === 'GET') return { kind: 'selftest-get', perm: 'ai_agent.use' };
+  if (path === '/selftest/run' && method === 'POST') return { kind: 'selftest-run', perm: 'ai_agent.use' };
   return null;
 }
 
@@ -239,6 +247,14 @@ const server = http.createServer(async (req, res) => {
         console.log(`${new Date().toISOString()} upload ${who.name} ${meta.kind} ${meta.size}B`);
         const { path: _p, ...pub } = meta;
         return send(res, 201, pub);
+      }
+      case 'selftest-get':
+        return send(res, 200, selftest.snapshot());
+      case 'selftest-run': {
+        const step = reqUrl.searchParams.get('step');
+        if (!selftest.start({ onlyId: step ? Number(step) : null, by: who.name })) return send(res, 409, { error: 'a self-test is already running' });
+        console.log(`${new Date().toISOString()} selftest ${who.name} ${step ? 'step ' + step : 'all'}`);
+        return send(res, 202, selftest.snapshot());
       }
       case 'files-get': {
         const hit = await files.get(decodeURIComponent(path.slice('/files/'.length)));

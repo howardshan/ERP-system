@@ -6,7 +6,8 @@
   "nav": {
     "agent": "AI 助手",
     "model": "本地大模型",
-    "files": "文件库"
+    "files": "文件库",
+    "selftest": "自测"
   },
   "agent": {
     "title": "供应链 AI 助手",
@@ -85,5 +86,23 @@
     "empty_list": "还没有文件",
     "download": "下载",
     "storageNote": "文件保存在模型主机本地,文件库没有删除功能。模型主机关机时无法上传或下载。"
+  },
+  "selftest": {
+    "title": "自测",
+    "subtitle": "按 SELFTEST.md 的清单在模型主机上逐项测试 AI 助手、工具、资料读取和安全护栏。全部用假数据，测试进程只能连本机，不碰数据库和真实资料。",
+    "refresh": "刷新",
+    "runAll": "运行全部自测",
+    "running": "运行中…",
+    "inProgress": "自测进行中，可以离开这个页面，回来再看结果。",
+    "allPassed": "全部 {{n}} 项通过 ✅",
+    "someFailed": "{{n}} 项失败，展开看原因",
+    "startedBy": "由 {{who}} 在 {{at}} 启动",
+    "finishedAt": "{{at}} 结束",
+    "needsModel": "需要本地模型",
+    "counts": "{{passed}} 通过 · {{failed}} 失败",
+    "runOne": "只跑这一项",
+    "missingScript": "找不到脚本 {{script}}",
+    "details": "详细结果（{{n}} 行）",
+    "footer": "要增加测试项：在 scripts/llm-gateway/selftest/ 加 *.test.mjs，并在 SELFTEST.md 里加一节。"
   }
 }

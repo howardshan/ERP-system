@@ -6,7 +6,8 @@
   "nav": {
     "agent": "Agente IA",
     "model": "Modelo local",
-    "files": "Biblioteca de archivos"
+    "files": "Biblioteca de archivos",
+    "selftest": "Autoprueba"
   },
   "agent": {
     "title": "Agente IA de Cadena de Suministro",
@@ -85,5 +86,23 @@
     "empty_list": "Aún no hay archivos",
     "download": "Descargar",
     "storageNote": "Los archivos se guardan localmente en el equipo del modelo. La biblioteca no permite borrar. No se puede subir ni descargar mientras ese equipo esté apagado."
+  },
+  "selftest": {
+    "title": "Autoprueba",
+    "subtitle": "Ejecuta las pruebas de SELFTEST.md en el equipo del modelo: agente de IA, herramientas, lectura de documentos y controles de seguridad. Solo datos ficticios; los procesos de prueba solo pueden conectarse a este equipo, nunca a la base de datos ni a archivos reales.",
+    "refresh": "Actualizar",
+    "runAll": "Ejecutar todas las pruebas",
+    "running": "Ejecutando…",
+    "inProgress": "Autoprueba en curso. Puedes salir de esta página y volver por el resultado.",
+    "allPassed": "Las {{n}} pruebas pasaron ✅",
+    "someFailed": "{{n}} prueba(s) fallaron — ábrelas para ver el motivo",
+    "startedBy": "Iniciada por {{who}} el {{at}}",
+    "finishedAt": "terminó {{at}}",
+    "needsModel": "requiere modelo local",
+    "counts": "{{passed}} correctas · {{failed}} fallidas",
+    "runOne": "Ejecutar solo esta",
+    "missingScript": "No se encontró el script {{script}}",
+    "details": "Detalles ({{n}} líneas)",
+    "footer": "Para agregar una prueba: crea un *.test.mjs en scripts/llm-gateway/selftest/ y agrega una sección en SELFTEST.md."
   }
 }

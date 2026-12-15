@@ -6,7 +6,8 @@
   "nav": {
     "agent": "AI Agent",
     "model": "Local Model",
-    "files": "File Library"
+    "files": "File Library",
+    "selftest": "Self-test"
   },
   "agent": {
     "title": "Supply Chain AI Agent",
@@ -85,5 +86,23 @@
     "empty_list": "No files yet",
     "download": "Download",
     "storageNote": "Files are stored locally on the model host. The library has no delete function. Uploads and downloads are unavailable while the model host is off."
+  },
+  "selftest": {
+    "title": "Self-test",
+    "subtitle": "Runs the checks in SELFTEST.md on the model host: AI agent, tools, document reading and safety rails. Fake data only; the test processes can only reach this computer, never the database or real files.",
+    "refresh": "Refresh",
+    "runAll": "Run all self-tests",
+    "running": "Running…",
+    "inProgress": "Self-test in progress. You can leave this page and come back for the result.",
+    "allPassed": "All {{n}} steps passed ✅",
+    "someFailed": "{{n}} step(s) failed — open them for details",
+    "startedBy": "Started by {{who}} at {{at}}",
+    "finishedAt": "finished {{at}}",
+    "needsModel": "needs local model",
+    "counts": "{{passed}} passed · {{failed}} failed",
+    "runOne": "Run this step",
+    "missingScript": "Script not found: {{script}}",
+    "details": "Details ({{n}} lines)",
+    "footer": "To add a check: put a *.test.mjs in scripts/llm-gateway/selftest/ and add a section to SELFTEST.md."
   }
 }

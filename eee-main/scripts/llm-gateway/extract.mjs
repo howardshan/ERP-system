@@ -67,7 +67,8 @@ function docx(z) {
     .replace(/<w:instrText[^>]*>[\s\S]*?<\/w:instrText>/g, '')
     .replace(/<w:delText[^>]*>[\s\S]*?<\/w:delText>/g, '')
     .replace(/<w:tab\/>/g, '\t').replace(/<w:br[^>]*\/>/g, '\n')
-    .replace(/<\/w:tc>/g, '\t').replace(/<\/w:p>/g, '\n'))).join('\n\n');
+    .replace(/<\/w:p>(?=\s*<\/w:tc>)/g, '').replace(/<\/w:tc>/g, '\t')
+    .replace(/\t?<\/w:tr>/g, '\n').replace(/<\/w:p>/g, '\n'))).join('\n\n');
 }
 
 function pptx(z) {

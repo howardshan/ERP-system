@@ -29,6 +29,7 @@
 | BR-SC-09 | 数据不出本机：网关拒绝所有 Ollama 云端模型（名称含 `cloud`，返回 403）；agent 拒绝把资料发往任何外部网络或其他 AI。公司真实信息（COMPANY / MEMORY）只放本机 `C:\ERP-Agent`，不进 git、不进网页打包文件。 |
 | BR-SC-10 | 不与 Claude 共享公司数据：Claude 不读取 `C:\ERP-Uploads`、`C:\ERP-Agent`（用户级 deny 规则），不查询真实业务数据；测试和微调一律用 Claude 生成的假数据（另起测试网关，挂假的档案和上传目录），真实数据由用户在本机运行。 |
 | BR-SC-11 | 资料审阅只在本机运行：`review-docs.mjs` 进程启动即加网络锁，只允许连接本机（127.0.0.1 / localhost / ::1），拒绝云模型；摘录与报告只写入 `C:\ERP-Agent`，控制台只打印计数，不打印文件名和内容。 |
+| BR-SC-12 | 自测只用假数据：自测清单 `selftest/SELFTEST.md` 的每一项在独立进程里运行，进程启动即加网络锁（只能连本机），只用 `selftest/fixtures/` 的假 ERP 数据、假档案和现场生成的假文件，不读 `C:\ERP-Uploads` / `C:\ERP-Agent`、不连数据库。网页「自测」需要 ai_agent · use 权限。 |
 
 ## Routes / Screens
 
@@ -49,6 +50,9 @@
 | `src/services/fileLibraryApi.ts` | 文件库客户端：`listFiles()`（GET /files）、`uploadFile()`（XHR POST /files?name=…，带进度）、`downloadFile()`（GET /files/<id>）；地址取 `getOllamaConfig().gatewayUrl`（默认 `VITE_LLM_GATEWAY_URL` → `VITE_OLLAMA_URL` → `http://127.0.0.1:11435`） |
 | `scripts/llm-gateway/extract.mjs` | 文本提取：txt/md/csv/json/xml/html/rtf、docx/xlsx/xlsm/pptx、odt/ods/odp（零依赖），PDF（项目已有的 `pdfjs-dist` v4，cmap 从本地读取） |
 | `scripts/llm-gateway/review-docs.mjs` | 资料审阅：本地模型逐份读文件库 → 摘录 → 对照档案写缺口报告（`npm run agent:review-docs`） |
+| `scripts/llm-gateway/netlock.mjs` | 网络锁：import 后本进程只能连本机（资料审阅和所有自测共用） |
+| `scripts/llm-gateway/selftest/` | 自测：`SELFTEST.md`（清单，网页和命令行都按它执行）、`run.mjs`（运行器）、`lib.mjs`、`*.test.mjs`、`fixtures/`（假数据） |
+| `src/services/selfTestApi.ts` / `src/pages/supplyChain/SelfTestPage.tsx` | 网页「自测」：读取清单、运行全部或单项、显示每项结果 |
 | `scripts/llm-gateway/agent.mjs` | Agent 档案加载：按修改时间热加载 md，拼接后插到 agent 对话的 system 消息前；`isCloudModel()` 拦截云端模型 |
 | `scripts/llm-gateway/agent/*.md` | 公开档案（无公司数据，进 git）：`RULES`（运行规则，最高优先级）、`SOUL`（人设：供应链负责人）、`PROCESS`（全流程与预警口径）、`TOOLS`（工具用法、真实模块名、日期规则）；`templates/` 下是 COMPANY / MEMORY 模板 |
 | `scripts/llm-gateway/start-gateway.cmd` | 开机自启用的启动脚本（计划任务调用），日志写到同目录 `gateway.log` |
@@ -148,3 +152,13 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 - **PDF**：用项目已有的 `pdfjs-dist`（前端也在用，版本不变）读取文字层，最多 500 页；中文 PDF 用包内自带的 cmap，从磁盘读取不联网。扫描件（没有文字层）列为未读，需要以后加本机 OCR。
 - **暂不支持**：扫描版 PDF、旧版 doc/xls/ppt（另存为新格式即可）、图片 / 视频 / 音频（需要本机 OCR / 语音转写）、压缩包。这些文件列在报告末尾。
 - **测试（假数据）**：在临时目录生成 8 份假资料（docx / xlsx / pptx / txt / csv / 假 PDF / 图片 / 坏文件），用假档案跑通：5 份读出且摘录与原文一致，3 份正确列为未读，报告各节齐全。PDF 测试（假 PDF，网络锁开启）：英文两页、中文（STSong + UniGB-UCS2-H，需 cmap）均正确读出，扫描件和损坏文件正确列为未读。网络锁测试：fetch / https / net / tls 到外网全部被拒，本机连接正常；云模型名被拒。
+
+## 自测（网页一键运行，2026-12-14）
+
+- **入口**：供应链 → 自测 → 「运行全部自测」，或每项的「只跑这一项」。模型主机上也可以 `npm run agent:selftest`（`-- 2` 只跑第 2 项）。
+- **清单即剧本**：`scripts/llm-gateway/selftest/SELFTEST.md` 里每个 `## n. 标题` + `脚本：\`xxx.test.mjs\`` 就是一项；网关 `GET /selftest` 解析清单并返回上次结果，`POST /selftest/run[?step=n]` 启动（同一时间只跑一次，409）。只允许运行 selftest 目录里的 `*.test.mjs`。
+- **现有 5 项**（85 个检查）：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型）。单次全跑约 2.5 分钟。
+- **自测发现并修复的问题**：
+  - `withDayCounts` 对时间戳用 UTC 日期，晚上 6 点（芝加哥）以后天数少算一天 → 时间戳改按本地日期计算（纯日期不变）。
+  - Word 表格单元格被拆成多行 → 同一行单元格用制表符连在一行。
+- **加测试**：在 selftest 下新建 `*.test.mjs`（`import { ok, done } from './lib.mjs'`），在 SELFTEST.md 加一节，网页自动出现。

@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "llm-gateway": "node scripts/llm-gateway/server.mjs",
     "agent:review-docs": "node scripts/llm-gateway/review-docs.mjs",
+    "agent:selftest": "node scripts/llm-gateway/selftest/run.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",

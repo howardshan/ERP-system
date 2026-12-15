@@ -147,7 +147,16 @@ export const AGENT_TOOL_COUNT = TOOLS.length;
  */
 const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
 function dayDiff(iso: string): number {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  // A timestamp ("…T02:46Z") is a moment: count days in local calendar time,
+  // or every count is a day short in the evening (UTC is already tomorrow).
+  // A plain date ("2026-12-14") is already a calendar day.
+  let y: number, m: number, d: number;
+  if (iso.length > 10) {
+    const t = new Date(iso);
+    [y, m, d] = [t.getFullYear(), t.getMonth() + 1, t.getDate()];
+  } else {
+    [y, m, d] = iso.split('-').map(Number);
+  }
   const now = new Date();
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((Date.UTC(y, m - 1, d) - today) / 86_400_000);
