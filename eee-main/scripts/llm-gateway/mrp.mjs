@@ -101,7 +101,7 @@ const num = (v) => (typeof v === 'number' ? v : (v === '' || v == null || isNaN(
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
 const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
 const matches = (q, ...vals) => !q || vals.some(v => norm(v).includes(norm(q)));
-const cap = (rows) => ({ total: rows.length, returned: Math.min(rows.length, MAX_ROWS), rows: rows.slice(0, MAX_ROWS) });
+const cap = (rows, max = MAX_ROWS) => ({ total: rows.length, returned: Math.min(rows.length, max), rows: rows.slice(0, max) });
 
 function parseSheets(sheets, mtimeMs) {
   const pick = (kind, nameRe) => {
@@ -172,14 +172,15 @@ export class MrpBook {
   }
 
   /** Items whose stock (with incoming POs) covers fewer than `months` of average use. */
-  lowStock(months = 2) {
+  lowStock(months = 2, limit = MAX_ROWS) {
     const c = this.load();
     if (!c.found.mrp) return { as_of: c.as_of, error: 'MRP sheet not recognised in the workbook' };
     const m = Number.isFinite(Number(months)) && Number(months) > 0 ? Math.min(Number(months), 12) : 2;
     const rows = c.items.filter(x => x.avg_3_month_usage > 0 && x.months_with_incoming != null && x.months_with_incoming < m)
       .sort((a, b) => a.months_with_incoming - b.months_with_incoming)
       .map(x => ({ ...x, vendors: this.#vendorsFor(c, x) }));
-    return { as_of: c.as_of, source: 'MRP workbook', threshold_months: m, ...cap(rows) };
+    const max = Math.min(Math.max(Number(limit) || MAX_ROWS, 1), 1000);
+    return { as_of: c.as_of, source: 'MRP workbook', threshold_months: m, ...cap(rows, max) };
   }
 
   /** PO lines not fully received yet. */

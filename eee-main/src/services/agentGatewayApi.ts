@@ -17,8 +17,35 @@ async function getJson(path: string, params: Record<string, string | number | un
   return res.json();
 }
 
-export function mrpQuery(kind: MrpKind, params: { q?: string; months?: number } = {}): Promise<unknown> {
+export function mrpQuery(kind: MrpKind, params: { q?: string; months?: number; limit?: number } = {}): Promise<unknown> {
   return getJson(`/mrp/${kind}`, params);
+}
+
+export interface MrpVendor { vendor: string; lead_time: string | number | null; moq: string | number | null }
+export interface MrpLowStockRow {
+  item: string;
+  description: string;
+  moh: number | null;
+  last_month_usage: number | null;
+  avg_3_month_usage: number | null;
+  current_inv: number | null;
+  incoming_po: number | null;
+  months_of_stock: number | null;
+  months_with_incoming: number | null;
+  vendors: MrpVendor[];
+}
+export interface MrpLowStock {
+  as_of: string;
+  threshold_months: number;
+  total: number;
+  returned: number;
+  rows: MrpLowStockRow[];
+  error?: string;
+}
+
+/** Every material under `months` of cover (incl. incoming POs) — for the reorder page. */
+export function getLowStock(months: number): Promise<MrpLowStock> {
+  return getJson('/mrp/low-stock', { months, limit: 1000 }) as Promise<MrpLowStock>;
 }
 
 export function searchDocuments(q: string, k?: number): Promise<unknown> {

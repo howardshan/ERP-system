@@ -5,6 +5,7 @@
   "title": "Supply Chain",
   "nav": {
     "agent": "AI Agent",
+    "reorder": "Reorder alerts",
     "model": "Local Model",
     "files": "File Library",
     "selftest": "Self-test"
@@ -104,5 +105,41 @@
     "missingScript": "Script not found: {{script}}",
     "details": "Details ({{n}} lines)",
     "footer": "To add a check: put a *.test.mjs in scripts/llm-gateway/selftest/ and add a section to SELFTEST.md."
+  },
+  "reorder": {
+    "title": "Reorder alerts: materials running low",
+    "subtitle": "From the purchasing MRP workbook (read-only). Months left = (on hand + incoming POs) ÷ 3-month average usage; tightest first.",
+    "threshold": "Threshold",
+    "underMonths": "< {{n}} mo",
+    "refresh": "Refresh",
+    "total": "Materials under {{n}} months",
+    "level": {
+      "stockout": "Runs out within lead time",
+      "critical": "Under 1 month",
+      "low": "Low"
+    },
+    "search": "Search item, name or vendor",
+    "asOf": "MRP workbook last saved {{at}}; figures are as of that save",
+    "none": "No material in the MRP workbook has under {{n}} months of stock including incoming POs.",
+    "noMatch": "No material matches the search.",
+    "noVendor": "No vendor in the workbook",
+    "notSetUp": "The MRP workbook is not connected yet",
+    "notSetUpHint": "On the model host add MRP_FILE=<full path of the MRP workbook> to eee-main\\.env.local, run npm run agent:mrp-check, then restart the gateway.",
+    "loadError": "Could not read the MRP workbook",
+    "col": {
+      "item": "Item #",
+      "desc": "Description",
+      "onHand": "On hand",
+      "incoming": "Incoming PO",
+      "avgUse": "Avg use / month (3 mo)",
+      "lastMonth": "Last month",
+      "monthsOnHand": "On hand only (mo)",
+      "monthsWithIncoming": "With incoming (mo)",
+      "vendor": "Vendor",
+      "leadTime": "Lead time",
+      "moq": "MOQ",
+      "status": "Status"
+    },
+    "footer": "\"Runs out within lead time\" = the vendor lead time (when the workbook gives a day / week / month unit) is not shorter than the months left — order these first. Read-only; the MRP workbook is never changed."
   }
 }

@@ -5,6 +5,7 @@
   "title": "供应链",
   "nav": {
     "agent": "AI 助手",
+    "reorder": "采购预警",
     "model": "本地大模型",
     "files": "文件库",
     "selftest": "自测"
@@ -104,5 +105,41 @@
     "missingScript": "找不到脚本 {{script}}",
     "details": "详细结果（{{n}} 行）",
     "footer": "要增加测试项：在 scripts/llm-gateway/selftest/ 加 *.test.mjs，并在 SELFTEST.md 里加一节。"
+  },
+  "reorder": {
+    "title": "采购预警：库存不足的原料",
+    "subtitle": "来自采购部 MRP 表（只读）。「还够几个月」= 现有库存加在途 PO，除以近 3 个月平均用量；最紧的排在最前面。",
+    "threshold": "预警线",
+    "underMonths": "< {{n}} 个月",
+    "refresh": "刷新",
+    "total": "不足 {{n}} 个月的原料",
+    "level": {
+      "stockout": "交期内会断料",
+      "critical": "不足 1 个月",
+      "low": "偏低"
+    },
+    "search": "搜索物料号、名称、供应商",
+    "asOf": "MRP 表最后保存于 {{at}}，数字以保存时为准",
+    "none": "MRP 表里没有库存（含在途 PO）不足 {{n}} 个月用量的原料。",
+    "noMatch": "没有符合搜索条件的原料。",
+    "noVendor": "表里没有供应商",
+    "notSetUp": "还没有连上 MRP 表",
+    "notSetUpHint": "请在模型主机的 eee-main\\.env.local 加一行 MRP_FILE=<MRP 表完整路径>，运行 npm run agent:mrp-check 确认，然后重启网关。",
+    "loadError": "读取 MRP 表失败",
+    "col": {
+      "item": "物料号",
+      "desc": "名称",
+      "onHand": "现有库存",
+      "incoming": "在途 PO",
+      "avgUse": "月均用量（近 3 月）",
+      "lastMonth": "上月用量",
+      "monthsOnHand": "只算现有（月）",
+      "monthsWithIncoming": "含在途还够（月）",
+      "vendor": "供应商",
+      "leadTime": "交期",
+      "moq": "起订量",
+      "status": "状态"
+    },
+    "footer": "「交期内会断料」= 供应商交期（表里写了天 / 周 / 月单位时）不短于剩余可用月数，需要优先下单。只读页面，不会修改 MRP 表。"
   }
 }

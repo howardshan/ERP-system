@@ -5,6 +5,7 @@
   "title": "Cadena de Suministro",
   "nav": {
     "agent": "Agente IA",
+    "reorder": "Alertas de compra",
     "model": "Modelo local",
     "files": "Biblioteca de archivos",
     "selftest": "Autoprueba"
@@ -104,5 +105,41 @@
     "missingScript": "No se encontró el script {{script}}",
     "details": "Detalles ({{n}} líneas)",
     "footer": "Para agregar una prueba: crea un *.test.mjs en scripts/llm-gateway/selftest/ y agrega una sección en SELFTEST.md."
+  },
+  "reorder": {
+    "title": "Alertas de compra: materiales con poco inventario",
+    "subtitle": "Del libro MRP de compras (solo lectura). Meses restantes = (existencias + OC en tránsito) ÷ consumo promedio de 3 meses; los más urgentes primero.",
+    "threshold": "Umbral",
+    "underMonths": "< {{n}} meses",
+    "refresh": "Actualizar",
+    "total": "Materiales con menos de {{n}} meses",
+    "level": {
+      "stockout": "Se agota antes del plazo de entrega",
+      "critical": "Menos de 1 mes",
+      "low": "Bajo"
+    },
+    "search": "Buscar artículo, nombre o proveedor",
+    "asOf": "Libro MRP guardado por última vez {{at}}; las cifras son de ese momento",
+    "none": "Ningún material del libro MRP tiene menos de {{n}} meses de inventario incluyendo OC en tránsito.",
+    "noMatch": "Ningún material coincide con la búsqueda.",
+    "noVendor": "Sin proveedor en el libro",
+    "notSetUp": "El libro MRP aún no está conectado",
+    "notSetUpHint": "En el equipo del modelo agregue MRP_FILE=<ruta completa del libro MRP> a eee-main\\.env.local, ejecute npm run agent:mrp-check y reinicie el gateway.",
+    "loadError": "No se pudo leer el libro MRP",
+    "col": {
+      "item": "Artículo",
+      "desc": "Descripción",
+      "onHand": "Existencias",
+      "incoming": "OC en tránsito",
+      "avgUse": "Consumo prom. / mes (3 m)",
+      "lastMonth": "Mes pasado",
+      "monthsOnHand": "Solo existencias (m)",
+      "monthsWithIncoming": "Con tránsito (m)",
+      "vendor": "Proveedor",
+      "leadTime": "Plazo",
+      "moq": "MOQ",
+      "status": "Estado"
+    },
+    "footer": "\"Se agota antes del plazo\" = el plazo del proveedor (cuando el libro indica días / semanas / meses) no es menor que los meses restantes: pedir primero. Solo lectura; el libro MRP nunca se modifica."
   }
 }

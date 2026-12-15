@@ -33,7 +33,7 @@
  * There is no delete / move endpoint on purpose.
  *
  * Purchasing MRP workbook, read-only (needs ai_agent · use; mrp.mjs, MRP_FILE):
- *   GET  /mrp/items?q=   /mrp/low-stock?months=   /mrp/open-pos?q=   /mrp/vendors?q=   /mrp/status
+ *   GET  /mrp/items?q=   /mrp/low-stock?months=&limit=   /mrp/open-pos?q=   /mrp/vendors?q=   /mrp/status
  *
  * Document search (needs documents · view; docindex.mjs — index kept in ERP_AGENT_DIR):
  *   GET  /docs/search?q=…&k=5
@@ -277,7 +277,7 @@ const server = http.createServer(async (req, res) => {
       case 'mrp': {
         const q = reqUrl.searchParams.get('q') || '';
         const out = path === '/mrp/items' ? mrp.itemStatus(q)
-          : path === '/mrp/low-stock' ? mrp.lowStock(reqUrl.searchParams.get('months'))
+          : path === '/mrp/low-stock' ? mrp.lowStock(reqUrl.searchParams.get('months'), reqUrl.searchParams.get('limit'))
             : path === '/mrp/open-pos' ? mrp.openPOs(q)
               : path === '/mrp/vendors' ? mrp.vendorInfo(q) : mrp.status();
         return send(res, 200, out);
