@@ -360,6 +360,32 @@
       "usageTitle": "Usage by year",
       "ytd": "{{year}} so far",
       "usageThrough": "Usage history recorded through {{date}}."
+    },
+    "sheet": {
+      "g": {
+        "usage": "Usage",
+        "stock": "Stock",
+        "buying": "Purchasing settings",
+        "projection": "Incoming and beginning inventory from the sheet (in the sheet's order)",
+        "other": "Other columns"
+      },
+      "f": {
+        "lastMonth": "Last month usage",
+        "avg3": "Avg usage (3 mo)",
+        "mtd": "Month-to-date usage",
+        "belowAvg": "Below avg monthly usage",
+        "plannedDemand": "Planned demand",
+        "plannedUsage": "Planned usage",
+        "currentInv": "Current inventory",
+        "moh": "Months on hand (sheet)",
+        "leadTime": "Lead time (months)",
+        "moq": "MOQ",
+        "shelfLife": "Shelf life",
+        "suggested": "Suggested order qty"
+      },
+      "incomingN": "Incoming PO {{n}}",
+      "beginningN": "Beginning inv {{n}}",
+      "projectionNote": "These are the MRP sheet's own numbers, shown as they are. Red means the sheet's beginning inventory for that period is negative. Hover a heading for the original column name."
     }
   }
 }

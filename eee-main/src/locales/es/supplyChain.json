@@ -360,6 +360,32 @@
       "usageTitle": "Consumo por año",
       "ytd": "{{year}} hasta hoy",
       "usageThrough": "Historial de consumo registrado hasta {{date}}."
+    },
+    "sheet": {
+      "g": {
+        "usage": "Consumo",
+        "stock": "Inventario",
+        "buying": "Parámetros de compra",
+        "projection": "Tránsito e inventario inicial de la hoja (en el orden de la hoja)",
+        "other": "Otras columnas"
+      },
+      "f": {
+        "lastMonth": "Consumo mes pasado",
+        "avg3": "Consumo prom. (3 m)",
+        "mtd": "Consumo del mes",
+        "belowAvg": "Por debajo del consumo mensual",
+        "plannedDemand": "Demanda planificada",
+        "plannedUsage": "Consumo planificado",
+        "currentInv": "Inventario actual",
+        "moh": "Meses de inventario (hoja)",
+        "leadTime": "Plazo (meses)",
+        "moq": "MOQ",
+        "shelfLife": "Vida útil",
+        "suggested": "Pedido sugerido"
+      },
+      "incomingN": "OC en tránsito {{n}}",
+      "beginningN": "Inv. inicial {{n}}",
+      "projectionNote": "Son los números propios de la hoja MRP, tal cual. En rojo: el inventario inicial de ese periodo es negativo en la hoja. Pase el cursor por un encabezado para ver el nombre original."
     }
   }
 }

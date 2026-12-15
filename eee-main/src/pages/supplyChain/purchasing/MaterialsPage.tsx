@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Boxes, Plus, RefreshCw, Loader2, Pencil, ChevronRight, ChevronDown, Info } from 'lucide-react';
 import { cn } from '../../../lib/utils';
@@ -9,6 +9,7 @@ import {
 import { leadDays } from '../ReorderPage';
 import { arrivalsOf, nextArrival, usageSummary, yearsShown, historicNeed, groupBy, indexBy, codeKey, todayIso, DAYS_PER_MONTH } from './plan';
 import MaterialPlanPanel from './MaterialPlanPanel';
+import MrpSheetDetails from './MrpSheetDetails';
 import { PageHeader, SearchBox, ErrorBox, EditDialog, fmtNum, fmtCell, btnPrimary, th, td, type Field } from './ui';
 
 // Columns of the imported MRP sheet worth seeing in the list (matched by header text).
@@ -27,6 +28,17 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<MrpItemStatus | 'new' | null>(null);
   const [sheet, setSheet] = useState<MrpSheet | null>(null);
+  // Width of the table's scroll box: an opened row's details are pinned to it,
+  // so they stay on screen however wide the table is.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [boxWidth, setBoxWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBoxWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [plan, setPlan] = useState<PlanData | null>(null);
   const [links, setLinks] = useState<MrpItemVendor[]>([]);
@@ -111,7 +123,7 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
       {rows && (
         <>
           <p className="text-[11px] text-slate-500">{t('pur.countOf', { shown: shown.length, total: rows.length })}</p>
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+          <div ref={boxRef} className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
                 <tr>
@@ -180,7 +192,8 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
                   </tr>
                   {open.has(r.id) && (
                     <tr className="bg-slate-50/70">
-                      <td colSpan={colCount} className="px-4 py-3 space-y-4">
+                      <td colSpan={colCount} className="p-0">
+                        <div className="sticky left-0 px-4 py-3 space-y-4" style={boxWidth ? { width: boxWidth } : undefined}>
                         <MaterialPlanPanel
                           ready={planReady}
                           arrivals={arrivals}
@@ -191,17 +204,15 @@ export default function MaterialsPage({ canEdit }: { canEdit: boolean }) {
                           history={[7, 14, 21].map(d => historicNeed(r.avg_3_month_usage, d))}
                           leadKnown={leadOf(r.item_code) != null}
                         />
-                        {sr && sheet && (<div>
-                        <p className="text-[11px] text-slate-500 mb-2">{t('pur.item.sheetFrom', { sheet: sheet.dataset.source_sheet ?? sheet.dataset.title, date: new Date(sheet.dataset.created_at).toLocaleDateString() })}</p>
-                        <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-1.5 text-xs">
-                          {sheet.columns.filter(c => c.key !== sheet.itemKey).map(c => (
-                            <div key={c.key} className="flex justify-between gap-3 border-b border-slate-200/70 py-0.5">
-                              <dt className="text-slate-500 truncate" title={c.label}>{c.label}</dt>
-                              <dd className="text-slate-800 tabular-nums text-right">{fmtCell(sr[c.key]) || '—'}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                        </div>)}
+                        {sr && sheet && (
+                          <MrpSheetDetails
+                            columns={sheet.columns}
+                            row={sr}
+                            itemKey={sheet.itemKey}
+                            source={t('pur.item.sheetFrom', { sheet: sheet.dataset.source_sheet ?? sheet.dataset.title, date: new Date(sheet.dataset.created_at).toLocaleDateString() })}
+                          />
+                        )}
+                        </div>
                       </td>
                     </tr>
                   )}

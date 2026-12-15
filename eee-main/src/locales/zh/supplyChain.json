@@ -360,6 +360,32 @@
       "usageTitle": "历年用量",
       "ytd": "{{year}} 至今",
       "usageThrough": "用量历史记录到 {{date}}。"
+    },
+    "sheet": {
+      "g": {
+        "usage": "用量",
+        "stock": "库存",
+        "buying": "采购参数",
+        "projection": "表格里的在途和期初库存（按表格原来的顺序）",
+        "other": "其他栏位"
+      },
+      "f": {
+        "lastMonth": "上月用量",
+        "avg3": "近 3 月平均用量",
+        "mtd": "本月至今用量",
+        "belowAvg": "低于月均用量",
+        "plannedDemand": "计划需求",
+        "plannedUsage": "计划用量",
+        "currentInv": "现有库存",
+        "moh": "可用月数（表格）",
+        "leadTime": "交期（月）",
+        "moq": "起订量",
+        "shelfLife": "保质期",
+        "suggested": "建议订购量"
+      },
+      "incomingN": "在途 PO {{n}}",
+      "beginningN": "期初库存 {{n}}",
+      "projectionNote": "这几栏是 MRP 表自己算出的数字，原样显示。红色表示表格里该期的期初库存是负数。鼠标停在标题上可以看原来的英文栏名。"
     }
   }
 }
