@@ -65,6 +65,8 @@ export interface MrpPoLine {
   status: string | null;
   notes: string | null;
   updated_at: string;
+  /** Expected arrival, filled in by purchasing (M-177). Absent before M-177 is applied. */
+  eta?: string | null;
   remaining: number;
   open: boolean;
 }
@@ -137,6 +139,60 @@ export async function savePoLine(id: number | null, values: MrpPoLineInput): Pro
     ? await supabase.from('mrp_po_line').insert({ ...values, source: 'manual' })
     : await supabase.from('mrp_po_line').update(values).eq('id', id);
   if (error) throw new Error(error.message);
+}
+
+// ── Planning (M-177): arrivals, usage history, open orders × BOM ─────────────
+export interface OpenPoLine {
+  po_no: string; item_code: string; order_date: string | null; vendor_name: string | null;
+  remaining: number; eta: string | null; delivery_date: string | null;
+}
+export interface UsageMonth { item_code: string; year: number; month: number; qty_used: number }
+export interface UsageMeta {
+  source_sheet: string | null; imported_at: string; imported_row_count: number | null;
+  row_count: number; data_from: string | null; data_through: string | null;
+}
+export interface OrderRequirement {
+  item_code: string; open_orders: number; qty_open: number; qty_overdue: number;
+  qty_next_7: number; qty_next_14: number; qty_next_21: number; qty_no_date: number; earliest_promise: string | null;
+}
+export interface OrderMeta {
+  so_source_sheet: string | null; so_imported_at: string | null; so_open_lines: number; so_open_orders: number;
+  so_latest_order_date: string | null; so_latest_promise_date: string | null; bom_source_sheet: string | null;
+}
+export interface PlanData {
+  /** false until migration M-177 is applied (the views do not exist yet). */
+  ready: boolean;
+  openLines: OpenPoLine[];
+  usage: UsageMonth[];
+  usageMeta: UsageMeta | null;
+  requirements: OrderRequirement[];
+  orderMeta: OrderMeta | null;
+}
+
+const n0 = (v: unknown) => (v == null ? 0 : Number(v));
+
+export async function getPlanData(): Promise<PlanData> {
+  const base = 'po_no, item_code, order_date, vendor_name, remaining, delivery_date';
+  const [withEta, usage, usageMeta, req, orderMeta] = await Promise.all([
+    supabase.from('mrp_po_open').select(`${base}, eta`).limit(1),
+    fetchAll<UsageMonth>(() => supabase.from('mrp_usage_monthly').select('item_code, year, month, qty_used').order('item_code')).catch(() => null),
+    supabase.from('mrp_usage_meta').select('*').maybeSingle(),
+    fetchAll<OrderRequirement>(() => supabase.from('mrp_order_requirement').select('*').order('item_code')).catch(() => null),
+    supabase.from('mrp_order_meta').select('*').maybeSingle(),
+  ]);
+  const ready = !withEta.error && usage != null && req != null && !usageMeta.error && !orderMeta.error;
+  const lines = await fetchAll<OpenPoLine>(() => supabase.from('mrp_po_open').select(withEta.error ? base : `${base}, eta`).order('item_code'));
+  return {
+    ready,
+    openLines: lines.map(l => ({ ...l, remaining: n0(l.remaining), eta: l.eta ?? null })),
+    usage: (usage ?? []).map(u => ({ ...u, qty_used: n0(u.qty_used) })),
+    usageMeta: ready ? (usageMeta.data as UsageMeta | null) : null,
+    requirements: (req ?? []).map(x => ({
+      ...x, open_orders: n0(x.open_orders), qty_open: n0(x.qty_open), qty_overdue: n0(x.qty_overdue), qty_next_7: n0(x.qty_next_7),
+      qty_next_14: n0(x.qty_next_14), qty_next_21: n0(x.qty_next_21), qty_no_date: n0(x.qty_no_date),
+    })),
+    orderMeta: ready ? (orderMeta.data as OrderMeta | null) : null,
+  };
 }
 
 // ── Vendors ──────────────────────────────────────────────────────────────────

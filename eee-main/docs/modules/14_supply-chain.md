@@ -34,6 +34,7 @@
 | BR-SC-14 | 采购数据只读：采购部的 MRP Excel 表由模型主机按 `MRP_FILE` 只读打开，网关和 agent 都不写这个文件；查询接口 `/mrp/*` 需 `ai_agent.use`。回答带表格最后保存时间（`as_of`）。供应商邮箱、电话等联系方式不返回给 agent。`npm run agent:mrp-check` 只打印认出的表名、列名和行数，不打印任何单元格内容（Claude 只看这个输出，不打开真表）。 |
 | BR-SC-16 | 采购数据以 ERP 数据库为准（M-176，2026-12-15 用户决定）：MRP 表导入后在 ERP 里维护。表 `mrp_item` / `mrp_po_line` / `mrp_vendor` / `mrp_item_vendor` / `sc_dataset` / `sc_dataset_row` **只能新增和修改，不能删除**（没有 DELETE 策略，DELETE / TRUNCATE 权限已收回）；每次有内容变化的修改，旧值和新值都写进 `sc_change_log`。权限：`purchasing.view` 读、`purchasing.edit` 新增 / 修改、`purchasing.import` 导入，由 RLS（`sc_has_perm()`）在数据库里强制。供应商联系方式只在「供应商」页显示，AI 助手的工具不返回。 |
 | BR-SC-17 | 导入表格：模型主机上的网关读取 MRP 表（`MRP_FILE`）或文件库里的 .xlsx / .xlsm / .csv，用**导入人自己的登录身份**写库（不用 service key）。默认「只补新增」：数据库里已有的记录不动；「用表格覆盖」才更新已有记录（旧值进修改记录）。每一页表格都完整存成数据表；同一页再导入是新增一个版本，旧版本保留并标记为旧。网关日志只记数量。有密码保护的 Excel（加密文件）读不了，导入页会直接提示「有密码保护」，需要另存一份不带密码的再导入。 |
+| BR-SC-18 | 物料页的计划数字（M-177，2026-12-16 用户决定）：① **预计到货**：采购在采购单行填「预计到货」(ETA)；没填的按「下单日 + 交期」估算并标「估」，交期先取 MRP 表的 Lead Time (Months)，没有再取供货关系里写的交期（3 weeks / 45 days）；都没有就显示未知。「下次到货」= 今天及以后最早的一个日期；日期已过还没到齐的行单独提示。在途计算不变（所有没到齐、状态不是 Received / Closed / Cancelled 的行都算）。② **在产订单** = 销售订单里 Balance Qty > 0 的订单。③ **未来 7 / 14 / 21 天用量**两种并列：按订单 = 承诺交期在今天起 7/14/21 天内的未交订单 × BOM（逐层展开，只算 MRP 里的原料，单位按表格原样：订单单位与 BOM 单位一致）；按历史 = 近 3 个月平均月用量 ÷ 30.4 × 天数。④ **提料**：已提 = 用量历史本月 QtyUsed 合计；还要提 = 全部未交订单 × BOM。⑤ **历年用量** = 用量历史按年汇总（前三个整年 + 今年至今）。数据来源按表头找最新导入的表：用量历史（ItemCode / ReferenceDate / QtyUsed）、销售订单（ItemCode / SalesOrderNo / PromiseDate / Balance Qty）、BOM（BillNo / ComponentItemCode / QuantityPerBill / CurrentBillRevision）。页面会显示这些表的日期范围；销售订单所有承诺交期都已过、或用量超过 45 天没更新时，提示重新导出导入。 |
 | BR-SC-19 | AI 助手多对话与记忆（2026-12-15）：每个用户可以开多个对话（新建 / 切换 / 改名 / 归档，不删除），对话保存在本机浏览器（`localStorage`，按登录用户分开，换电脑看不到），切到别的对话时原对话继续运行，同一浏览器的其他标签页会同步。记忆：模型一次只能看 16k token，聊天记录预算 6000 token；每次提问前先把较早轮次的工具结果缩短（后面的回答已经用过它），仍超预算就由本机模型把较早的轮次整理成摘要（只根据对话内容，不加入新信息），最近 2 轮原样保留；摘要随系统提示一起发给模型。可在「对话记忆」里查看摘要、手动「现在整理」。摘要请求不带系统消息，所以网关不会加上助手人设。 |
 | BR-SC-15 | 文件检索只在本机：检索索引由本机 Ollama 的向量模型（`EMBED_MODEL`，默认 bge-m3）生成，存放在 `C:\ERP-Agent\doc-index\`（私有 agent 目录，Claude 不读），不出本机；查询接口 `/docs/search` 需 `documents.view`。agent 引用文件内容时必须写明出处文件名，片段里没有答案就说查不到。 |
 
@@ -42,8 +43,8 @@
 | screen | File | Description |
 |---|---|---|
 | `agent`（默认） | `src/pages/supplyChain/AgentChatPage.tsx` | AI 助手聊天界面：左侧对话列表（多个对话，新建 / 改名 / 归档，BR-SC-19），示例问题、显示工具调用过程、Markdown 表格回答、停止；「记忆 N%」打开对话记忆（摘要、现在整理）；需权限 `supply_chain.ai_agent.use` |
-| `materials` | `src/pages/supplyChain/purchasing/MaterialsPage.tsx` | 物料（MRP）：用量、现有库存、在途、可用月数；另外从最新导入的 MRP 表那一页（数据表里表头含 Item# 和 Current Inv 的当前版本）按物料号取出交期、MOQ、保质期、建议订购量显示在列表里，点物料号可展开这一行的全部栏位（含未来几个月的在途 / 期初库存）；这些栏位只读，要改到「数据表」里改；新增 / 修改（物料号建好后不能改）；需 `purchasing.view`，录入需 `purchasing.edit` |
-| `pos` | `src/pages/supplyChain/purchasing/PurchaseOrdersPage.tsx` | 采购单：未到齐 / 全部、搜索；新增 / 修改（收货时改已到数量和状态） |
+| `materials` | `src/pages/supplyChain/purchasing/MaterialsPage.tsx` | 物料（MRP）：用量、现有库存、在途、可用月数、下次到货（ETA 或估算）、在产订单数、订单需求 7/14/21 天（BR-SC-18）；点物料号展开：未到齐的采购单和到货日期、未来 7/14/21 天用量（按订单 / 按平均）、还要提料 / 本月已提料、历年用量；另外从最新导入的 MRP 表那一页（数据表里表头含 Item# 和 Current Inv 的当前版本）按物料号取出交期、MOQ、保质期、建议订购量显示在列表里，点物料号可展开这一行的全部栏位（含未来几个月的在途 / 期初库存）；这些栏位只读，要改到「数据表」里改；新增 / 修改（物料号建好后不能改）；需 `purchasing.view`，录入需 `purchasing.edit` |
+| `pos` | `src/pages/supplyChain/purchasing/PurchaseOrdersPage.tsx` | 采购单：未到齐 / 全部、搜索；「预计到货」(ETA) 栏位（M-177 后出现）；新增 / 修改（收货时改已到数量和状态） |
 | `vendors` | `src/pages/supplyChain/purchasing/VendorsPage.tsx` | 供应商：供货关系（物料 / 原料 → 供应商、交期、MOQ、主供应商）和供应商联系方式两个分页 |
 | `data` | `src/pages/supplyChain/purchasing/DataTablesPage.tsx` | 数据表：导入的每一页表格（及手动新建的表），搜索、分页、新增 / 修改行、加列；可查看旧版本 |
 | `import` | `src/pages/supplyChain/purchasing/ImportPage.tsx` | 导入表格：选 MRP 表或文件库里的 Excel / CSV、选「只补新增 / 用表格覆盖」，显示每张表写入数量；需 `purchasing.import` |
@@ -71,6 +72,7 @@
 | `src/services/agentMemory.ts` | 对话记忆（纯逻辑，可用假模型测试）：估算 token、缩短旧工具结果、超预算时把较早轮次整理成摘要（`prepare` / `compact`）、记忆提示词 |
 | `src/services/agentChats.ts` | 多对话存储（按用户存 localStorage、跨标签页同步、归档）和发送流程（先整理记忆 → `runAgentTurn` 带摘要） |
 | `src/services/purchasingApi.ts` | 采购数据读写（Supabase，用户自己的登录身份）、导入（网关 `/import`）、AI 助手采购工具 `mrpQuery()` |
+| `src/pages/supplyChain/purchasing/plan.ts` / `MaterialPlanPanel.tsx` | 物料页计划数字的计算（到货估算、下次到货、历年用量、按平均的需求）和展开面板（BR-SC-18） |
 | `src/pages/supplyChain/purchasing/ui.tsx` | 采购页面共用：页头、搜索框、编辑弹窗（不用 window.confirm / alert） |
 | `scripts/llm-gateway/importer.mjs` | 导入：`buildImport()`（表格 → 写入计划，纯函数）、`writeImport()`（经 PostgREST 按批 500 行写入）、CSV 解析、通用表头识别 |
 | `scripts/llm-gateway/finetune/` | 微调假数据：`world.mjs`（虚构世界，含假 MRP 表和假 SOP 片段）、`fake-world.ts`（接真实工具的假数据层）、`scenarios.mjs`（28 种场景）、`make-dataset.mjs`（生成）、`check-dataset.mjs`（检查）、`compare.mjs`（微调前后对比） |

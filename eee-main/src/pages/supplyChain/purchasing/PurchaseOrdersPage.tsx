@@ -27,6 +27,8 @@ export default function PurchaseOrdersPage({ canEdit }: { canEdit: boolean }) {
   }, [rows, q, openOnly]);
 
   const isNew = editing === 'new';
+  // The ETA column exists once migration M-177 is applied.
+  const hasEta = (rows ?? []).some(r => 'eta' in r);
   const fields: Field[] = [
     { key: 'po_no', label: t('pur.po.poNo'), required: true, readOnly: !isNew },
     { key: 'item_code', label: t('pur.po.item'), required: true, readOnly: !isNew },
@@ -39,6 +41,7 @@ export default function PurchaseOrdersPage({ canEdit }: { canEdit: boolean }) {
     { key: 'unit_price', label: t('pur.po.unitPrice'), type: 'number' },
     { key: 'total', label: t('pur.po.total'), type: 'number' },
     { key: 'del_qty', label: t('pur.po.delQty'), type: 'number' },
+    ...(hasEta ? [{ key: 'eta', label: t('pur.po.eta'), type: 'date', placeholder: t('pur.po.etaHint') } as Field] : []),
     { key: 'delivery_date', label: t('pur.po.deliveryDate'), type: 'date' },
     { key: 'notes', label: t('pur.notes'), type: 'textarea' },
   ];
@@ -75,6 +78,7 @@ export default function PurchaseOrdersPage({ canEdit }: { canEdit: boolean }) {
                   <th className={cn(th, 'text-right')}>{t('pur.po.ordQty')}</th>
                   <th className={cn(th, 'text-right')}>{t('pur.po.delQty')}</th>
                   <th className={cn(th, 'text-right')}>{t('pur.po.remaining')}</th>
+                  {hasEta && <th className={th}>{t('pur.po.eta')}</th>}
                   <th className={cn(th, 'text-right')}>{t('pur.po.unitPrice')}</th>
                   <th className={th}>{t('pur.po.status')}</th>
                   {canEdit && <th className={th} />}
@@ -91,6 +95,7 @@ export default function PurchaseOrdersPage({ canEdit }: { canEdit: boolean }) {
                     <td className={cn(td, 'text-right tabular-nums')}>{fmtNum(r.ord_qty)}</td>
                     <td className={cn(td, 'text-right tabular-nums')}>{fmtNum(r.del_qty)}</td>
                     <td className={cn(td, 'text-right tabular-nums font-semibold', r.open ? 'text-amber-700' : 'text-slate-400')}>{fmtNum(r.remaining)}</td>
+                    {hasEta && <td className={cn(td, 'whitespace-nowrap text-xs')}>{r.eta ?? (r.open ? <span className="text-slate-400">—</span> : '')}</td>}
                     <td className={cn(td, 'text-right tabular-nums text-slate-500')}>{fmtNum(r.unit_price, 4)}</td>
                     <td className={td}>
                       <span className={cn('text-[11px] font-semibold rounded px-1.5 py-0.5 border whitespace-nowrap', r.open ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-50 text-slate-500 border-slate-200')}>

@@ -22,7 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { readWorkbook, typedTables, excelDate, num } from './mrp.mjs';
 
-const MAX_ROWS_PER_SHEET = 50_000;
+const MAX_ROWS_PER_SHEET = 500_000;
 const BATCH = 500;
 
 const str = (v) => (v == null ? '' : String(v).trim());
