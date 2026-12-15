@@ -2,14 +2,17 @@
 //
 //   text:   txt md csv json xml html rtf        (UTF-8, falls back to GB18030)
 //   office: docx xlsx xlsm pptx odt ods odp     (zip + XML, Node's own zlib)
-//   other:  pdf, old binary doc/xls/ppt, images, video, audio, archives
+//   pdf:    pdfjs-dist (already a project dependency), local cmaps for CJK
+//   other:  old binary doc/xls/ppt, images, video, audio, archives
 //           → { supported: false, reason } — needs extra local tooling.
 //
 // Everything runs in this process; nothing is sent anywhere.
 
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
-import { extname } from 'node:path';
+import { extname, join, dirname } from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 
 export const MAX_TEXT_CHARS = 300_000;
 
@@ -126,8 +129,39 @@ function rtf(s) {
     .replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '');
 }
 
+// ── pdf ─────────────────────────────────────────────────────────────────────
+const MAX_PDF_PAGES = 500;
+let pdfjs;
+async function pdf(path) {
+  const root = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
+  pdfjs ??= await import(pathToFileURL(join(root, 'legacy', 'build', 'pdf.mjs')).href);
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(await readFile(path)),
+    cMapUrl: join(root, 'cmaps') + '/', cMapPacked: true,          // read from disk, never fetched
+    standardFontDataUrl: join(root, 'standard_fonts') + '/',
+    disableFontFace: true, useSystemFonts: false, isEvalSupported: false, verbosity: 0,
+  }).promise;
+  try {
+    const out = [];
+    const n = Math.min(doc.numPages, MAX_PDF_PAGES);
+    for (let i = 1; i <= n; i++) {
+      const page = await doc.getPage(i);
+      const tc = await page.getTextContent();
+      let line = '', text = '';
+      for (const it of tc.items) {
+        if (!('str' in it)) continue;
+        line += it.str;
+        if (it.hasEOL) { text += line + '\n'; line = ''; }
+      }
+      out.push(`## Page ${i}\n${text + line}`);
+      page.cleanup();
+    }
+    if (doc.numPages > n) out.push(`…(${doc.numPages - n} more pages not read)`);
+    return out.join('\n\n');
+  } finally { await doc.destroy(); }
+}
+
 const UNSUPPORTED = {
-  pdf: 'PDF needs a PDF text extractor (not installed)',
   doc: 'old binary Word format — save as .docx', xls: 'old binary Excel format — save as .xlsx', ppt: 'old binary PowerPoint format — save as .pptx',
 };
 
@@ -137,6 +171,10 @@ export async function extractText(path, name = path) {
   try {
     if (UNSUPPORTED[ext]) return { supported: false, reason: UNSUPPORTED[ext] };
     let text;
+    if (ext === 'pdf') {
+      text = tidy((await pdf(path)).replace(/^## Page \d+\n?$/gm, ''));
+      if (!text) return { supported: false, reason: 'PDF has no text layer (scanned images) — needs local OCR' };
+    } else
     if (['txt', 'md', 'csv', 'json', 'xml'].includes(ext)) text = decodeText(await readFile(path));
     else if (ext === 'html') text = stripTags(decodeText(await readFile(path)).replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|tr|li|h\d)>/gi, '\n'));
     else if (ext === 'rtf') text = rtf(decodeText(await readFile(path)));
