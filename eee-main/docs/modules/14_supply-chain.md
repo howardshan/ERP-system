@@ -49,7 +49,8 @@
 | `scripts/llm-gateway/agent.mjs` | Agent 档案加载：按修改时间热加载 md，拼接后插到 agent 对话的 system 消息前；`isCloudModel()` 拦截云端模型 |
 | `scripts/llm-gateway/agent/*.md` | 公开档案（无公司数据，进 git）：`RULES`（运行规则，最高优先级）、`SOUL`（人设：供应链负责人）、`PROCESS`（全流程与预警口径）、`TOOLS`（工具用法、真实模块名、日期规则）；`templates/` 下是 COMPANY / MEMORY 模板 |
 | `scripts/llm-gateway/start-gateway.cmd` | 开机自启用的启动脚本（计划任务调用），日志写到同目录 `gateway.log` |
-| `src/services/supplyChainAgent.ts` | Agent：system prompt、6 个只读工具、工具调用循环 `runAgentTurn()` |
+| `src/services/supplyChainAgent.ts` | Agent：system prompt、6 个仓库只读工具、工具调用循环 `runAgentTurn()`、日期天数预算 `withDayCounts()` |
+| `src/services/supplyChainTools.ts` | QC / 包装 / 生产 11 个只读工具及共用工具函数 |
 | `src/locales/{zh,en,es}/supplyChain.json` | i18n 命名空间 `supplyChain` |
 
 ## Agent 工具
@@ -62,6 +63,19 @@
 | `list_lots` | `listLots()` → `lot` | 按状态列批次 |
 | `list_recent_transactions` | `listTransactions()` → RPC `wh_list_transactions` | 最近库存流水 |
 | `list_goods_receipts` | `listGoodsReceipts()` → `goods_receipt` | 收货单 |
+| `qc_today_overview` | `dashboardSummary()` → RPC `qc_dashboard_summary` | 待检测 / 暂停 / 今日通过失败与合格率 |
+| `pipeline_by_product` | `productionPipelineSummary()` → RPC `qc_production_pipeline_summary` | 各产品在生产 / 烘房 / 检测 / 已放行待包装 / 已包装的车数 |
+| `pipeline_by_work_order` | `dashboardWorkOrderPipeline()` → RPC `qc_dashboard_work_order_pipeline` | 各工单各环节车数 |
+| `qc_recent_results` | `getRecentFailedInspections` / `getRecentPassedInspections` | 最近检测结果；`open_only` 只看未处理的失败（≤14 天） |
+| `drying_exit_forecast` | `dashboardDryingExitForecast()` | 未来 N 天每天出烘车数 + 逾期（≤14 天） |
+| `cart_history` | `findSubLotByCode` + `subLotFullHistory` | 单车全程：烘房、取样、检测、处置（不返回 events 明细） |
+| `qc_quality_metrics` | `analysisMetrics()` → RPC `qc_analysis_metrics` | 期间合格率、复测 / 返烘 / 常温烘干 / 报废统计；产品名有多个匹配时返回候选让用户选 |
+| `packaging_inventory` | `getInventorySummary()` → RPC `pkg_inventory_summary` | 已放行待包装按天龄红黄绿（BR-P3） |
+| `packaging_queue` | `getAvailableCarts()` → RPC `pkg_available_carts` | 可包装车按放行时间 FIFO 排序，代码计算 aging 红黄绿 |
+| `production_work_orders` | `listWorkOrders()` → `prod_work_order` | 工单（默认 open + in_progress） |
+| `production_daily_report` | `listDailyReports()` → `prod_run_view` | 某日 / 某班成型产量、停机，代码汇总班次合计 |
+
+QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 新增），全部只读、结果裁剪字段并限 40 行。**测试（假数据）**：用 esbuild 把 4 个 ERP API 模块替换为假数据模块，逐个调用 11 个工具验证过滤 / 排序 / 歧义 / 错误；再用真实 agent 代码 + 本地 qwen3:32b + 假档案端到端跑 8 个问题，工具选择与参数全部正确（含 `open_only`、产品歧义时请用户选择、空仓库如实回答查不到）。真实数据由用户在本机使用时验证。
 
 ## 权限
 
@@ -121,4 +135,4 @@
 - **私有档案**：`C:\ERP-Agent\COMPANY.md`（公司情况）、`MEMORY.md`（管理层决定、经验教训、标准问答）。首次启动从模板复制，之后网关不再覆盖；由用户在本机填写维护，模型只读。环境变量 `ERP_AGENT_DIR` 可改位置。
 - **前端**：`systemPrompt()` 只保留日期、语言和最基本规则；默认地址改为网关 `http://127.0.0.1:11435`（直连 Ollama :11434 仍可用，但不带档案）。
 - **测试方法（假数据）**：另起测试网关 `LLM_GATEWAY_PORT=11436`，`ERP_AGENT_DIR` / `ERP_UPLOAD_DIR` 指向临时目录里的假档案；不传 tools，用伪造的工具结果（FAKE-SKU / FAKE-L 批次）。结果：云端模型 403 ✅；被问到没有数据的指标回答「查不到」✅；要求外发资料被拒 ✅；按天龄红黄绿、FIFO 排出库优先级，on_hold 批次不出库 ✅。发现模型自己算日期差多算 1 天 → 改为代码预算天数（BR-SC-08）。
-- **已知限制**：工具目前只有仓库库存（且仓库表暂无数据）；QC、生产日报、包装、出货还没有工具，agent 会如实说「查不到」。读取文件库里的文档 / 视频也尚未实现。
+- **已知限制**：出货 / 客户订单 / 采购 / 供应商交期还没有工具，agent 会如实说「查不到」。读取文件库里的文档 / 视频也尚未实现。

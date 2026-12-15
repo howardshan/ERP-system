@@ -1,35 +1,17 @@
 // Supply Chain AI agent — a tool-calling loop on top of the local Ollama model.
 //
-// The model can only call the READ-ONLY tools below. Every tool goes through
-// the existing warehouseApi (Supabase, signed-in user's session), so RLS and the
+// The model can only call READ-ONLY tools: the warehouse ones below plus the
+// QC / packaging / production ones in supplyChainTools.ts. Every tool goes through
+// the existing ERP read APIs (Supabase, signed-in user's session), so RLS and the
 // user's own data access still apply — the agent never sees more than the user.
 
 import {
   listItems, listBalance, listExpiring, listTransactions, listGoodsReceipts, listLots,
 } from './warehouseApi';
-import { ollamaChat, type OllamaMessage, type OllamaToolDef } from './ollamaApi';
+import { ollamaChat, type OllamaMessage } from './ollamaApi';
+import { PROCESS_TOOLS, cap, matches, num, MAX_ROWS, type Tool } from './supplyChainTools';
 
-const MAX_ROWS = 40;
 const MAX_ROUNDS = 6;
-
-function matches(text: string | null | undefined, q?: unknown): boolean {
-  if (!q || typeof q !== 'string' || !q.trim()) return true;
-  return (text ?? '').toLowerCase().includes(q.trim().toLowerCase());
-}
-
-function cap<T>(rows: T[]) {
-  return { total: rows.length, returned: Math.min(rows.length, MAX_ROWS), rows: rows.slice(0, MAX_ROWS) };
-}
-
-const num = (v: unknown, d: number) => {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : d;
-};
-
-interface Tool {
-  def: OllamaToolDef;
-  run: (args: Record<string, unknown>) => Promise<unknown>;
-}
 
 const TOOLS: Tool[] = [
   {
@@ -152,9 +134,11 @@ const TOOLS: Tool[] = [
     },
     run: async () => cap(await listGoodsReceipts()),
   },
+  ...PROCESS_TOOLS,
 ];
 
 export const AGENT_TOOL_NAMES = TOOLS.map(t => t.def.function.name);
+export const AGENT_TOOL_COUNT = TOOLS.length;
 
 /**
  * Local models are unreliable at date arithmetic, so every date field in a
