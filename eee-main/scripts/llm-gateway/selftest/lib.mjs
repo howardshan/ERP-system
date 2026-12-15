@@ -72,7 +72,7 @@ export async function bundleWithFakes(entrySource, fake = join(FIXTURES, 'fake-e
     plugins: [{
       name: 'fake-erp',
       setup(b) {
-        b.onResolve({ filter: /^\.\/(qcApi|pkgApi|productionWorkOrderApi|productionRunApi|warehouseApi|ollamaApi|agentGatewayApi)$/ }, () => ({ path: fake }));
+        b.onResolve({ filter: /^\.\/(qcApi|pkgApi|productionWorkOrderApi|productionRunApi|warehouseApi|ollamaApi|agentGatewayApi|purchasingApi)$/ }, () => ({ path: fake }));
         // Anything else that would talk to the real database is a test bug: fail the build.
         b.onResolve({ filter: /supabase/ }, (a) => ({ errors: [{ text: `self-test must not load ${a.path}` }] }));
       },

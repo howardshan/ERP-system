@@ -32,6 +32,8 @@
 | BR-SC-12 | 自测只用假数据：自测清单 `selftest/SELFTEST.md` 的每一项在独立进程里运行，进程启动即加网络锁（只能连本机），只用 `selftest/fixtures/` 的假 ERP 数据、假档案和现场生成的假文件，不读 `C:\ERP-Uploads` / `C:\ERP-Agent`、不连数据库。网页「自测」需要 ai_agent · use 权限。 |
 | BR-SC-13 | 微调数据先用假数据：`finetune/` 生成的训练集和考题全部来自虚构世界（产品 DM-、工单 DWO-、批次 DL-，随机编造），系统提示用假公司档案；工具结果由真实工具代码算出，但只接 `finetune/fake-world.ts`，不连数据库、不读 `C:\ERP-Uploads` / `C:\ERP-Agent`。输出目录 `finetune/out/` 不提交到 git。检查器可选读取本机的屏蔽词文件（`FINETUNE_BLOCKLIST`，例如真实人名），命中时只报行号和编号、不打印原词。对比评测只用本机 Ollama，拒绝云模型。 |
 | BR-SC-14 | 采购数据只读：采购部的 MRP Excel 表由模型主机按 `MRP_FILE` 只读打开，网关和 agent 都不写这个文件；查询接口 `/mrp/*` 需 `ai_agent.use`。回答带表格最后保存时间（`as_of`）。供应商邮箱、电话等联系方式不返回给 agent。`npm run agent:mrp-check` 只打印认出的表名、列名和行数，不打印任何单元格内容（Claude 只看这个输出，不打开真表）。 |
+| BR-SC-16 | 采购数据以 ERP 数据库为准（M-176，2026-12-15 用户决定）：MRP 表导入后在 ERP 里维护。表 `mrp_item` / `mrp_po_line` / `mrp_vendor` / `mrp_item_vendor` / `sc_dataset` / `sc_dataset_row` **只能新增和修改，不能删除**（没有 DELETE 策略，DELETE / TRUNCATE 权限已收回）；每次有内容变化的修改，旧值和新值都写进 `sc_change_log`。权限：`purchasing.view` 读、`purchasing.edit` 新增 / 修改、`purchasing.import` 导入，由 RLS（`sc_has_perm()`）在数据库里强制。供应商联系方式只在「供应商」页显示，AI 助手的工具不返回。 |
+| BR-SC-17 | 导入表格：模型主机上的网关读取 MRP 表（`MRP_FILE`）或文件库里的 .xlsx / .xlsm / .csv，用**导入人自己的登录身份**写库（不用 service key）。默认「只补新增」：数据库里已有的记录不动；「用表格覆盖」才更新已有记录（旧值进修改记录）。每一页表格都完整存成数据表；同一页再导入是新增一个版本，旧版本保留并标记为旧。网关日志只记数量。 |
 | BR-SC-15 | 文件检索只在本机：检索索引由本机 Ollama 的向量模型（`EMBED_MODEL`，默认 bge-m3）生成，存放在 `C:\ERP-Agent\doc-index\`（私有 agent 目录，Claude 不读），不出本机；查询接口 `/docs/search` 需 `documents.view`。agent 引用文件内容时必须写明出处文件名，片段里没有答案就说查不到。 |
 
 ## Routes / Screens
@@ -39,7 +41,12 @@
 | screen | File | Description |
 |---|---|---|
 | `agent`（默认） | `src/pages/supplyChain/AgentChatPage.tsx` | AI 助手聊天界面：示例问题、显示工具调用过程、Markdown 表格回答、停止 / 清空；需权限 `supply_chain.ai_agent.use` |
-| `reorder` | `src/pages/supplyChain/ReorderPage.tsx` | 采购预警：MRP 表里含在途 PO 仍不足 N 个月（可选 1 / 2 / 3 / 6，默认 2）用量的原料，一张表列出现有库存、在途、月均用量、可用月数、供应商、交期、起订量和状态（交期内会断料 / 不足 1 个月 / 偏低），可搜索；显示 MRP 表保存时间；需权限 `supply_chain.ai_agent.use`（与 `/mrp/*` 一致）；只读 |
+| `materials` | `src/pages/supplyChain/purchasing/MaterialsPage.tsx` | 物料（MRP）：用量、现有库存、在途、可用月数；新增 / 修改（物料号建好后不能改）；需 `purchasing.view`，录入需 `purchasing.edit` |
+| `pos` | `src/pages/supplyChain/purchasing/PurchaseOrdersPage.tsx` | 采购单：未到齐 / 全部、搜索；新增 / 修改（收货时改已到数量和状态） |
+| `vendors` | `src/pages/supplyChain/purchasing/VendorsPage.tsx` | 供应商：供货关系（物料 / 原料 → 供应商、交期、MOQ、主供应商）和供应商联系方式两个分页 |
+| `data` | `src/pages/supplyChain/purchasing/DataTablesPage.tsx` | 数据表：导入的每一页表格（及手动新建的表），搜索、分页、新增 / 修改行、加列；可查看旧版本 |
+| `import` | `src/pages/supplyChain/purchasing/ImportPage.tsx` | 导入表格：选 MRP 表或文件库里的 Excel / CSV、选「只补新增 / 用表格覆盖」，显示每张表写入数量；需 `purchasing.import` |
+| `reorder` | `src/pages/supplyChain/ReorderPage.tsx` | 采购预警（2026-12-15 改为读数据库）：采购数据里含在途 PO 仍不足 N 个月（可选 1 / 2 / 3 / 6，默认 2）用量的原料，一张表列出现有库存、在途、月均用量、可用月数、供应商、交期、起订量和状态（交期内会断料 / 不足 1 个月 / 偏低），可搜索；显示 MRP 表保存时间；需权限 `supply_chain.purchasing.view`；只读 |
 | `files` | `src/pages/supplyChain/FileLibraryPage.tsx` | 文件库：批量上传（按钮多选为主、拖放为辅，2 个并发，显示进度、可取消）、按类型筛选、搜索、下载；需权限 `supply_chain.documents.view`（上传按钮需 `documents.upload`）；无删除功能 |
 | `model` | `src/pages/supplyChain/LocalModelPage.tsx` | 本地大模型：Ollama 在线状态与版本、已加载到显存的模型、选择模型、深度思考开关、一键测试；可填写「文件服务（网关）地址」 |
 
@@ -59,7 +66,10 @@
 | `scripts/llm-gateway/mrp-check.mjs` | `npm run agent:mrp-check`：检查 MRP 表能否被读懂，只打印表名、列名、行数 |
 | `scripts/llm-gateway/docindex.mjs` / `index-docs.mjs` | 文件检索：分段（约 900 字，重叠 150 字）→ 本机 bge-m3 向量 → 每个文件一个索引文件（按 sha256 增量）；查询 = 向量相似度 + 问题里原词 / 编号的小幅加分；`npm run agent:index-docs` 手动更新 |
 | `scripts/llm-gateway/config.mjs` | 脚本共用配置：进程环境变量优先，其次 `.env.local` |
-| `src/services/agentGatewayApi.ts` | 前端调网关的 `/mrp/*` 和 `/docs/search` |
+| `src/services/agentGatewayApi.ts` | 前端调网关的 `/docs/search` |
+| `src/services/purchasingApi.ts` | 采购数据读写（Supabase，用户自己的登录身份）、导入（网关 `/import`）、AI 助手采购工具 `mrpQuery()` |
+| `src/pages/supplyChain/purchasing/ui.tsx` | 采购页面共用：页头、搜索框、编辑弹窗（不用 window.confirm / alert） |
+| `scripts/llm-gateway/importer.mjs` | 导入：`buildImport()`（表格 → 写入计划，纯函数）、`writeImport()`（经 PostgREST 按批 500 行写入）、CSV 解析、通用表头识别 |
 | `scripts/llm-gateway/finetune/` | 微调假数据：`world.mjs`（虚构世界，含假 MRP 表和假 SOP 片段）、`fake-world.ts`（接真实工具的假数据层）、`scenarios.mjs`（28 种场景）、`make-dataset.mjs`（生成）、`check-dataset.mjs`（检查）、`compare.mjs`（微调前后对比） |
 | `scripts/llm-gateway/selftest/` | 自测：`SELFTEST.md`（清单，网页和命令行都按它执行）、`run.mjs`（运行器）、`lib.mjs`、`*.test.mjs`、`fixtures/`（假数据） |
 | `src/services/selfTestApi.ts` / `src/pages/supplyChain/SelfTestPage.tsx` | 网页「自测」：读取清单、运行全部或单项、显示每项结果 |
@@ -94,10 +104,10 @@
 | `packaging_queue` | `getAvailableCarts()` → RPC `pkg_available_carts` | 可包装车按放行时间 FIFO 排序，代码计算 aging 红黄绿 |
 | `production_work_orders` | `listWorkOrders()` → `prod_work_order` | 工单（默认 open + in_progress） |
 | `production_daily_report` | `listDailyReports()` → `prod_run_view` | 某日 / 某班成型产量、停机，代码汇总班次合计 |
-| `mrp_item_status` | 网关 `GET /mrp/items` → MRP 表 | 原料上月 / 近 3 月平均用量、现有库存、在途 PO、还够几个月（含 / 不含在途），附供应商交期和起订量 |
-| `mrp_low_stock` | 网关 `GET /mrp/low-stock` | 含在途 PO 仍不足 N 个月（默认 2，最多 12）用量的原料，最紧的排前面（agent 最多 40 行；采购预警页面用 `limit=1000` 取全部） |
-| `open_purchase_orders` | 网关 `GET /mrp/open-pos` → PO 页 | 未到齐的 PO 行（订 / 到 / 差多少），状态为 Received / Closed / Cancel 的不算 |
-| `vendor_info` | 网关 `GET /mrp/vendors` → 供应商页 | 供应商、交期、MOQ（不含联系方式） |
+| `mrp_item_status` | `purchasingApi.mrpQuery` → 视图 `mrp_item_status` | 原料上月 / 近 3 月平均用量、现有库存、在途 PO、还够几个月（含 / 不含在途），附供应商交期和起订量 |
+| `mrp_low_stock` | `purchasingApi.getLowStock` | 含在途 PO 仍不足 N 个月（默认 2，最多 12）用量的原料，最紧的排前面（agent 最多 40 行；采购预警页面用 `limit=1000` 取全部） |
+| `open_purchase_orders` | `purchasingApi.mrpQuery` → `mrp_po_line` | 未到齐的 PO 行（订 / 到 / 差多少），状态为 Received / Closed / Cancel 的不算 |
+| `vendor_info` | `purchasingApi.mrpQuery` → `mrp_item_vendor` | 供应商、交期、MOQ（不含联系方式） |
 | `search_documents` | 网关 `GET /docs/search` → 检索索引 | 文件库里最相关的片段（最多 8 段）及文件名 |
 
 QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 新增），全部只读、结果裁剪字段并限 40 行。**测试（假数据）**：用 esbuild 把 4 个 ERP API 模块替换为假数据模块，逐个调用 11 个工具验证过滤 / 排序 / 歧义 / 错误；再用真实 agent 代码 + 本地 qwen3:32b + 假档案端到端跑 8 个问题，工具选择与参数全部正确（含 `open_only`、产品歧义时请用户选择、空仓库如实回答查不到）。真实数据由用户在本机使用时验证。
@@ -183,7 +193,7 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 
 - **入口**：供应链 → 自测 → 「运行全部自测」，或每项的「只跑这一项」。模型主机上也可以 `npm run agent:selftest`（`-- 2` 只跑第 2 项）。
 - **清单即剧本**：`scripts/llm-gateway/selftest/SELFTEST.md` 里每个 `## n. 标题` + `脚本：\`xxx.test.mjs\`` 就是一项；网关 `GET /selftest` 解析清单并返回上次结果，`POST /selftest/run[?step=n]` 启动（同一时间只跑一次，409）。只允许运行 selftest 目录里的 `*.test.mjs`。
-- **现有 9 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）、采购表检查与文件检索（本机 bge-m3）。
+- **现有 10 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）、采购表检查与文件检索（本机 bge-m3）、导入表格（假表格 + 假数据库接口）。
 - **自测发现并修复的问题**：
   - `withDayCounts` 对时间戳用 UTC 日期，晚上 6 点（芝加哥）以后天数少算一天 → 时间戳改按本地日期计算（纯日期不变）。
   - Word 表格单元格被拆成多行 → 同一行单元格用制表符连在一行。
@@ -231,4 +241,9 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 - **文件检索**：网关启动 20 秒后和每次上传后自动更新索引；也可以手动 `npm run agent:index-docs`（只打印数量）。视频 / 音频 / 图片用资料审阅已经转好的文字（还没转的先跑一次 `npm run agent:review-docs`）。需要本机安装 bge-m3（`ollama pull bge-m3`）。
 - **回答规则**：采购回答带 MRP 表保存日期，表里没有的不拿 ERP 仓库库存去补；查资料只根据检索到的片段回答并写「出处：文件名」，几份文件说法不同就都列出来（写在 `agent/TOOLS.md`、`agent/RULES.md`）。
 - **采购预警页面（2026-12-15）**：供应链 → 采购预警，就是上面「不足两个月」的清单做成的独立页面。状态判断：供应商交期（表里写明天 / 周 / 月单位时才换算，只写数字不猜单位）≥ 剩余可用月数 → 「交期内会断料」；否则不足 1 个月 → 「不足 1 个月」；其余 → 「偏低」。用假 MRP 表 + 测试网关在浏览器里验证过表格、切换预警线和「还没连上 MRP 表」的提示。
-- **测试（假数据）**：自测第 3 项用真实读取代码读假 MRP 表；第 9 项用假 MRP 表跑结构检查、用本机 bge-m3 给假文件库建索引并检索；成绩单考题新增 6 种采购 / 查资料场景。
+- **改为以数据库为准（2026-12-15，M-176）**：用户决定 MRP 表的数据（采购部分、其他各页、文件库里的其他 Excel）全部放进 ERP 数据库，以后在 ERP 里查询和录入。
+  - 为什么新建 `mrp_*` 表，而不用现有的 `supplier` / `purchase_order` / `purchase_order_line`：现有表是空的，且 PO 行要求先有 `item` 物料主档和 `uom` 单位（外键），而 MRP 表按物料号文字关联、单位写在描述里；硬套会在导入时大量失败。以后若要接财务（应付）再做对应。
+  - 「在途」：采购单里有这个物料后，按未到齐的数量（订购 − 已到，状态不是 Received / Closed / Cancelled）计算；还没有采购单的物料用导入时表格里的 Incoming PO 数（页面上带 *）。
+  - 采购预警页和 AI 助手的 4 个采购工具都改为读数据库；网关的 `/mrp/*` 直读 Excel 接口保留，只给 `mrp-check` 和排查用。
+  - 上线步骤：① 应用 M-176；② 在「用户与权限」给需要的人勾选 Purchasing Data 的 View / Add-Edit / Import；③ 到「导入表格」导入 MRP 表（先用「只补新增」）。
+- **测试（假数据）**：M-176 在内存版 Postgres（PGlite）里逐条验证：有编辑权限的人能新增、修改，修改留痕且「创建人」改不了；删除和清空一律被拒；只读的人不能写；没权限的人连视图也看不到；在途和可用月数算对。自测第 10 项用假 MRP 表验证导入。自测第 3 项用真实读取代码读假 MRP 表；第 9 项用假 MRP 表跑结构检查、用本机 bge-m3 给假文件库建索引并检索；成绩单考题新增 6 种采购 / 查资料场景。

@@ -39,6 +39,10 @@
  *   GET  /docs/search?q=…&k=5
  * The index is brought up to date at start-up and after every upload.
  *
+ * Import into the ERP database (needs purchasing · import; importer.mjs, M-176), with the caller's session:
+ *   GET  /import/files                      spreadsheets in the file library + whether MRP_FILE is set
+ *   POST /import?file=<id>|mrp&mode=add|overwrite
+ *
  * Self-test (needs ai_agent · use; FAKE data only, see selftest/SELFTEST.md):
  *   GET  /selftest              the steps (parsed from SELFTEST.md) + the last run
  *   POST /selftest/run[?step=n] start a run (409 if one is running)
@@ -50,9 +54,10 @@ import { AgentProfile, isCloudModel, withProfile } from './agent.mjs';
 import { SelfTestRunner } from './selftest/run.mjs';
 import { MrpBook } from './mrp.mjs';
 import { DocIndex, indexLibrary } from './docindex.mjs';
+import { readSheets, buildImport, writeImport, restClient } from './importer.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 // ── Config ──────────────────────────────────────────────────────────────────
 const here = dirname(fileURLToPath(import.meta.url));
@@ -90,6 +95,7 @@ const PERMISSION_LABEL = {
   'ai_agent.use': 'Supply Chain · AI Agent · Use AI Agent',
   'documents.view': 'Supply Chain · File Library · View',
   'documents.upload': 'Supply Chain · File Library · Upload',
+  'purchasing.import': 'Supply Chain · Purchasing Data · Import',
 };
 const MAX_BODY = 4 * 1024 * 1024;
 
@@ -167,6 +173,7 @@ profile.init();
 const selftest = new SelfTestRunner();
 const mrp = new MrpBook(env('MRP_FILE'));
 const docIndex = new DocIndex(AGENT_DIR, OLLAMA);
+let importing = false;
 
 // Keep the search index current: one run at a time, re-run once if asked meanwhile.
 let indexing = null, indexAgain = false;
@@ -187,6 +194,8 @@ function routePermission(method, path) {
   if (path === '/selftest' && method === 'GET') return { kind: 'selftest-get', perm: 'ai_agent.use' };
   if (method === 'GET' && ['/mrp/items', '/mrp/low-stock', '/mrp/open-pos', '/mrp/vendors', '/mrp/status'].includes(path)) return { kind: 'mrp', perm: 'ai_agent.use' };
   if (path === '/docs/search' && method === 'GET') return { kind: 'docs-search', perm: 'documents.view' };
+  if (path === '/import/files' && method === 'GET') return { kind: 'import-files', perm: 'purchasing.import' };
+  if (path === '/import' && method === 'POST') return { kind: 'import-run', perm: 'purchasing.import' };
   if (path === '/selftest/run' && method === 'POST') return { kind: 'selftest-run', perm: 'ai_agent.use' };
   return null;
 }
@@ -281,6 +290,34 @@ const server = http.createServer(async (req, res) => {
             : path === '/mrp/open-pos' ? mrp.openPOs(q)
               : path === '/mrp/vendors' ? mrp.vendorInfo(q) : mrp.status();
         return send(res, 200, out);
+      }
+      case 'import-files': {
+        const list = (await files.list()).filter(f => /\.(xlsx|xlsm|csv)$/i.test(f.name)).map(({ path: _p, ...m }) => m);
+        return send(res, 200, { files: list, mrp_file: env('MRP_FILE') ? { set: true, name: basename(env('MRP_FILE')) } : { set: false } });
+      }
+      case 'import-run': {
+        if (importing) return send(res, 409, { error: 'an import is already running' });
+        const id = reqUrl.searchParams.get('file');
+        const mode = reqUrl.searchParams.get('mode') === 'overwrite' ? 'overwrite' : 'add';
+        let full, name;
+        if (id === 'mrp') {
+          if (!env('MRP_FILE')) return send(res, 400, { error: 'MRP_FILE is not set on the model host' });
+          full = env('MRP_FILE'); name = basename(full);
+        } else {
+          const hit = id && await files.get(id);
+          if (!hit) return send(res, 404, { error: 'file not found' });
+          full = join(UPLOAD_DIR, ...hit.meta.path.split('/')); name = hit.meta.name;
+        }
+        importing = true;
+        try {
+          const plan = buildImport(readSheets(full, name), name);
+          const out = await writeImport(restClient({ url: SUPABASE_URL, key: SUPABASE_KEY, token }), plan, mode);
+          const c = out.tables;
+          console.log(`${new Date().toISOString()} import ${who.name} ${mode}: items ${c.mrp_item.written}/${c.mrp_item.in_file}, po ${c.mrp_po_line.written}/${c.mrp_po_line.in_file}, vendors ${c.mrp_vendor.written}/${c.mrp_vendor.in_file}, links ${c.mrp_item_vendor.written}/${c.mrp_item_vendor.in_file}, sheets ${out.datasets.length}`);
+          return send(res, 200, out);
+        } finally {
+          importing = false;
+        }
       }
       case 'docs-search':
         return send(res, 200, await docIndex.search(reqUrl.searchParams.get('q'), reqUrl.searchParams.get('k')));

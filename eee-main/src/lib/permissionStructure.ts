@@ -489,6 +489,16 @@ export const PERMISSION_STRUCTURE: Record<string, ModuleDef> = {
           { id: 'upload', label: 'Upload',          prereq: 'view' },
         ],
       },
+      // M-176 — purchasing data imported from the MRP workbook (database is the master).
+      // No delete permission on purpose: rows can be added and changed, never removed.
+      purchasing: {
+        label: 'Purchasing Data',
+        permissions: [
+          { id: 'view',   label: 'View',                    prereq: null },
+          { id: 'edit',   label: 'Add / Edit',              prereq: 'view' },
+          { id: 'import', label: 'Import Spreadsheets',     prereq: 'view' },
+        ],
+      },
     },
   },
   // M-155 — Central, cross-module system log (reads v_system_audit_log).

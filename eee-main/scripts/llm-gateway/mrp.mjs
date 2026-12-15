@@ -34,6 +34,7 @@ export function readWorkbook(path) {
   if (ss) for (const si of ss.match(/<si>[\s\S]*?<\/si>/g) ?? []) shared.push(decode((si.match(/<t[^>]*>([\s\S]*?)<\/t>/g) ?? []).map(t => t.replace(/<[^>]+>/g, '')).join('')));
   const rels = new Map();
   for (const m of (z.read('xl/_rels/workbook.xml.rels') ?? '').matchAll(/<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g)) rels.set(m[1], m[2]);
+  const dateStyles = dateStyleSet(z.read('xl/styles.xml') ?? '');
   return [...(z.read('xl/workbook.xml') ?? '').matchAll(/<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/g)].map(m => {
     const xml = z.read('xl/' + (rels.get(m[2]) ?? '').replace(/^\/?xl\//, '')) ?? '';
     const rows = [];
@@ -47,7 +48,11 @@ export function readWorkbook(path) {
         if (t === 's' && v != null) val = shared[Number(v)] ?? '';
         else if (t === 'inlineStr') val = decode(c.match(/<t[^>]*>([\s\S]*?)<\/t>/)?.[1] ?? '');
         else if (t === 'str' || t === 'e') val = v != null ? decode(v) : '';
-        else if (v != null && v !== '') val = Number(v);
+        else if (v != null && v !== '') {
+          val = Number(v);
+          const st = c.match(/ s="(\d+)"/)?.[1];
+          if (st && dateStyles.has(Number(st)) && val > 0 && val < 2958466) val = serialToIso(val);
+        }
         cells[ref ? colIndex(ref) : cells.length] = val;
       }
       rows.push(cells);
@@ -56,9 +61,27 @@ export function readWorkbook(path) {
   });
 }
 
+// Cells formatted as dates hold Excel serial numbers; turn them into ISO dates.
+const BUILTIN_DATE_FORMATS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+function dateStyleSet(styles) {
+  const custom = new Map();
+  for (const m of styles.matchAll(/<numFmt [^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"/g)) custom.set(Number(m[1]), decode(m[2]));
+  const isDate = (id) => BUILTIN_DATE_FORMATS.has(id)
+    || (custom.has(id) && /[dmy]/i.test(custom.get(id).replace(/"[^"]*"|\[[^\]]*\]|\\./g, '')) && !/^[#0.,%\s]*$/.test(custom.get(id)));
+  const out = new Set();
+  const xfs = styles.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? '';
+  [...xfs.matchAll(/<xf [^>]*?(?:\/>|>)/g)].forEach((m, i) => { const id = Number(m[0].match(/numFmtId="(\d+)"/)?.[1] ?? 0); if (isDate(id)) out.add(i); });
+  return out;
+}
+export function serialToIso(n) {
+  const ms = Math.round((n - 25569) * 86_400_000);
+  const iso = new Date(ms).toISOString();
+  return Math.abs(n - Math.round(n)) < 1e-9 ? iso.slice(0, 10) : iso.slice(0, 19).replace('T', ' ');
+}
+
 // ── Header detection ────────────────────────────────────────────────────────
 const norm = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
-const SPECS = {
+export const SPECS = {
   mrp: {
     must: ['item', 'current_inv'],
     anyOf: ['last_month_usage', 'avg_3_month_usage'],
@@ -78,11 +101,14 @@ const SPECS = {
   vendor: {
     must: ['vendor'],
     anyOf: ['lead_time', 'moq'],
-    cols: { item: /^item ?#?$|^item code$|^rm ?#?$|^code$/, ingredient: /ingredient|material|desc/, vendor: /vendor|supplier/, lead_time: /lead ?time/, moq: /moq|min(imum)? order/ },
+    cols: {
+      item: /^item ?#?$|^item code$|^rm ?#?$|^code$/, ingredient: /ingredient|material|desc/, vendor: /^(vendor|supplier)( name)?$|^vendor\b(?!.*(mail|phone|contact))/, lead_time: /lead ?time/, moq: /moq|min(imum)? order/,
+      email: /e-?mail/, phone: /phone|^tel/,
+    },
   },
 };
 
-function findTable(sheet, spec) {
+export function findTable(sheet, spec) {
   for (let r = 0; r < Math.min(sheet.rows.length, 40); r++) {
     const cells = sheet.rows[r] ?? [];
     const map = {};
@@ -96,14 +122,15 @@ function findTable(sheet, spec) {
   return null;
 }
 
-const excelDate = (v) => (typeof v === 'number' && v > 20000 && v < 80000 ? new Date(Math.round((v - 25569) * 86_400_000)).toISOString().slice(0, 10) : (v === '' || v == null ? null : String(v)));
-const num = (v) => (typeof v === 'number' ? v : (v === '' || v == null || isNaN(Number(String(v).replace(/[$,]/g, ''))) ? null : Number(String(v).replace(/[$,]/g, ''))));
+export const excelDate = (v) => (typeof v === 'number' && v > 20000 && v < 80000 ? new Date(Math.round((v - 25569) * 86_400_000)).toISOString().slice(0, 10) : (v === '' || v == null ? null : String(v)));
+export const num = (v) => (typeof v === 'number' ? v : (v === '' || v == null || isNaN(Number(String(v).replace(/[$,]/g, ''))) ? null : Number(String(v).replace(/[$,]/g, ''))));
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
 const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
 const matches = (q, ...vals) => !q || vals.some(v => norm(v).includes(norm(q)));
 const cap = (rows, max = MAX_ROWS) => ({ total: rows.length, returned: Math.min(rows.length, max), rows: rows.slice(0, max) });
 
-function parseSheets(sheets, mtimeMs) {
+/** The MRP / PO / vendor tables of a workbook (found by header), and a row reader. */
+export function typedTables(sheets) {
   const pick = (kind, nameRe) => {
     const order = [...sheets.filter(s => nameRe.test(s.name)), ...sheets.filter(s => !nameRe.test(s.name))];
     for (const s of order) { const t = findTable(s, SPECS[kind]); if (t) return { sheet: s, ...t }; }
@@ -111,6 +138,11 @@ function parseSheets(sheets, mtimeMs) {
   };
   const mrpT = pick('mrp', /^mrp$/i), poT = pick('po', /^po$|purchase/i), venT = pick('vendor', /vendor|supplier/i);
   const rowsOf = (t) => (t ? t.sheet.rows.slice(t.headerRow + 1).map(cells => Object.fromEntries(Object.entries(t.map).map(([k, i]) => [k, cells?.[i] ?? '']))) : []);
+  return { mrpT, poT, venT, rowsOf };
+}
+
+function parseSheets(sheets, mtimeMs) {
+  const { mrpT, poT, venT, rowsOf } = typedTables(sheets);
   const items = rowsOf(mrpT).filter(x => String(x.item).trim()).map(x => {
     const avg = num(x.avg_3_month_usage), cur = num(x.current_inv), inc = num(x.incoming_po) ?? 0;
     return {

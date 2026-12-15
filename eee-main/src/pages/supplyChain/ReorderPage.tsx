@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShoppingCart, RefreshCw, Loader2, Search, AlertTriangle } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { getLowStock, type MrpLowStock, type MrpLowStockRow } from '../../services/agentGatewayApi';
+import { getLowStock, type LowStock as MrpLowStock, type LowStockRow as MrpLowStockRow } from '../../services/purchasingApi';
 
 const THRESHOLDS = [1, 2, 3, 6];
 const DAYS_PER_MONTH = 30.4;
@@ -60,7 +60,7 @@ export default function ReorderPage() {
   const load = useCallback(async (m: number) => {
     setLoading(true);
     try {
-      const res = await getLowStock(m);
+      const res = await getLowStock(m, 100000);
       if (res.error) throw new Error(res.error);
       setData(res);
       setError(null);
@@ -86,7 +86,7 @@ export default function ReorderPage() {
     return c;
   }, [data]);
 
-  const notSetUp = error && /MRP_FILE|not set up|not found/i.test(error);
+  const empty = !!data && data.as_of.startsWith('1970');
 
   return (
     <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-5">
@@ -117,12 +117,19 @@ export default function ReorderPage() {
 
       {error && (
         <div className="text-sm bg-red-50 border border-red-200 text-red-800 rounded-xl px-4 py-3">
-          <p className="font-semibold">{notSetUp ? t('reorder.notSetUp') : t('reorder.loadError')}</p>
-          <p className="text-xs mt-1 opacity-80">{notSetUp ? t('reorder.notSetUpHint') : error}</p>
+          <p className="font-semibold">{t('reorder.loadError')}</p>
+          <p className="text-xs mt-1 opacity-80">{error}</p>
         </div>
       )}
 
-      {data && (
+      {empty && (
+        <div className="text-sm bg-sky-50 border border-sky-200 text-sky-900 rounded-xl px-4 py-3">
+          <p className="font-semibold">{t('reorder.notSetUp')}</p>
+          <p className="text-xs mt-1 opacity-80">{t('reorder.notSetUpHint')}</p>
+        </div>
+      )}
+
+      {data && !empty && (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white border border-slate-200 rounded-xl px-4 py-3">

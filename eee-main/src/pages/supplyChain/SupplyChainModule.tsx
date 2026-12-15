@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bot, Cpu, LayoutGrid, ArrowLeft, FolderOpen, FlaskConical, ShoppingCart } from 'lucide-react';
+import { Bot, Cpu, LayoutGrid, ArrowLeft, FolderOpen, FlaskConical, ShoppingCart, Boxes, ClipboardList, Truck, Table2, Upload } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { usePermissions } from '../../contexts/PermissionContext';
 import { useSidebar, sidebarOffCanvas, SidebarScrim, SidebarToggle } from '../../components/layout/mobileNav';
@@ -9,8 +9,13 @@ import LocalModelPage from './LocalModelPage';
 import FileLibraryPage from './FileLibraryPage';
 import SelfTestPage from './SelfTestPage';
 import ReorderPage from './ReorderPage';
+import MaterialsPage from './purchasing/MaterialsPage';
+import PurchaseOrdersPage from './purchasing/PurchaseOrdersPage';
+import VendorsPage from './purchasing/VendorsPage';
+import DataTablesPage from './purchasing/DataTablesPage';
+import ImportPage from './purchasing/ImportPage';
 
-type Screen = 'agent' | 'reorder' | 'files' | 'model' | 'selftest';
+type Screen = 'agent' | 'reorder' | 'materials' | 'pos' | 'vendors' | 'data' | 'import' | 'files' | 'model' | 'selftest';
 
 function NavItem({ icon: Icon, label, isActive, onClick }: {
   icon: React.ElementType; label: string; isActive: boolean; onClick: () => void;
@@ -36,6 +41,9 @@ export default function SupplyChainModule({ onHome }: { onHome: () => void }) {
   const { can } = usePermissions();
   const canUseAgent = can('supply_chain', 'ai_agent', 'use');
   const canViewFiles = can('supply_chain', 'documents', 'view');
+  const canPurView = can('supply_chain', 'purchasing', 'view');
+  const canPurEdit = canPurView && can('supply_chain', 'purchasing', 'edit');
+  const canPurImport = canPurView && can('supply_chain', 'purchasing', 'import');
   const { open, openSidebar, closeSidebar } = useSidebar();
   const navigate = (s: Screen) => { setScreen(s); closeSidebar(); };
 
@@ -61,8 +69,17 @@ export default function SupplyChainModule({ onHome }: { onHome: () => void }) {
         </div>
         <nav className="flex-1 overflow-y-auto space-y-0.5 pb-4">
           <NavItem icon={Bot} label={t('nav.agent')} isActive={screen === 'agent'} onClick={() => navigate('agent')} />
-          {canUseAgent && (
-            <NavItem icon={ShoppingCart} label={t('nav.reorder')} isActive={screen === 'reorder'} onClick={() => navigate('reorder')} />
+          {canPurView && (
+            <>
+              <p className="px-4 pt-4 pb-1 text-[10px] uppercase tracking-widest font-bold text-slate-500">{t('nav.groupPurchasing')}</p>
+              <NavItem icon={ShoppingCart} label={t('nav.reorder')} isActive={screen === 'reorder'} onClick={() => navigate('reorder')} />
+              <NavItem icon={Boxes} label={t('nav.materials')} isActive={screen === 'materials'} onClick={() => navigate('materials')} />
+              <NavItem icon={ClipboardList} label={t('nav.purchaseOrders')} isActive={screen === 'pos'} onClick={() => navigate('pos')} />
+              <NavItem icon={Truck} label={t('nav.vendors')} isActive={screen === 'vendors'} onClick={() => navigate('vendors')} />
+              <NavItem icon={Table2} label={t('nav.dataTables')} isActive={screen === 'data'} onClick={() => navigate('data')} />
+              {canPurImport && <NavItem icon={Upload} label={t('nav.import')} isActive={screen === 'import'} onClick={() => navigate('import')} />}
+              <div className="h-3" />
+            </>
           )}
           {canViewFiles && (
             <NavItem icon={FolderOpen} label={t('nav.files')} isActive={screen === 'files'} onClick={() => navigate('files')} />
@@ -88,7 +105,14 @@ export default function SupplyChainModule({ onHome }: { onHome: () => void }) {
           <span className="text-[10px] uppercase tracking-widest font-bold text-slate-400">{t('title')}</span>
         </header>
         <div className={cn('flex-1 min-h-0', screen !== 'agent' && 'overflow-y-auto')}>
-          {screen === 'model' ? <LocalModelPage /> : screen === 'reorder' && canUseAgent ? <ReorderPage /> : screen === 'selftest' && canUseAgent ? <SelfTestPage /> : screen === 'files' && canViewFiles ? <FileLibraryPage /> : canUseAgent ? (
+          {screen === 'model' ? <LocalModelPage />
+            : screen === 'reorder' && canPurView ? <ReorderPage />
+            : screen === 'materials' && canPurView ? <MaterialsPage canEdit={canPurEdit} />
+            : screen === 'pos' && canPurView ? <PurchaseOrdersPage canEdit={canPurEdit} />
+            : screen === 'vendors' && canPurView ? <VendorsPage canEdit={canPurEdit} />
+            : screen === 'data' && canPurView ? <DataTablesPage canEdit={canPurEdit} />
+            : screen === 'import' && canPurImport ? <ImportPage />
+            : screen === 'selftest' && canUseAgent ? <SelfTestPage /> : screen === 'files' && canViewFiles ? <FileLibraryPage /> : canUseAgent ? (
             <AgentChatPage onOpenModel={() => navigate('model')} />
           ) : (
             <p className="p-8 text-sm text-slate-500">{t('agent.noPermission')}</p>
