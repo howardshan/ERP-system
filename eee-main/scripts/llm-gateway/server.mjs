@@ -25,6 +25,10 @@
  * Agent profile: agent chats (messages[0] is a system message) get the profile
  * from agent.mjs prepended to that system message. Cloud models ("...cloud")
  * are refused, so no conversation ever leaves this machine through Ollama.
+ * With header X-Agent-Id (M-179) the agent's own SOUL and memory are used
+ * instead of the company SOUL.md, read with the user's session (RLS); the hard
+ * rules stay first and are repeated last. GET /agent/soul-template returns the
+ * company SOUL.md, the starting SOUL of a new agent (needs ai_agent · use).
  *
  * File library (same auth, permission per route):
  *   GET  /files            list            needs supply_chain · documents · view
@@ -122,7 +126,7 @@ function cors(req, res) {
   if (origin && originAllowed(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Agent-Id');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Max-Age', '600');
@@ -200,6 +204,7 @@ function routePermission(method, path) {
   if (path === '/files' && method === 'POST') return { kind: 'files-upload', perm: 'documents.upload' };
   if (path.startsWith('/files/') && method === 'GET') return { kind: 'files-get', perm: 'documents.view' };
   if (path === '/selftest' && method === 'GET') return { kind: 'selftest-get', perm: 'ai_agent.use' };
+  if (path === '/agent/soul-template' && method === 'GET') return { kind: 'soul-template', perm: 'ai_agent.use' };
   if (method === 'GET' && ['/mrp/items', '/mrp/low-stock', '/mrp/open-pos', '/mrp/vendors', '/mrp/status'].includes(path)) return { kind: 'mrp', perm: 'ai_agent.use' };
   if (path === '/docs/search' && method === 'GET') return { kind: 'docs-search', perm: 'documents.view' };
   if (path === '/import/files' && method === 'GET') return { kind: 'import-files', perm: 'purchasing.import' };
@@ -222,7 +227,19 @@ async function proxyOllama(req, res, path, who) {
     let payload;
     try { payload = JSON.parse(body.toString('utf8') || '{}'); } catch { return send(res, 400, { error: 'invalid JSON' }); }
     if (isCloudModel(payload.model)) return send(res, 403, { error: 'cloud models are not allowed: data must stay on this machine' });
-    if (path === '/api/chat') payload = withProfile(payload, profile.text());
+    if (path === '/api/chat') {
+      // M-179: X-Agent-Id picks the agent whose SOUL and memory are used. It is
+      // read with the user's own session, so row level security decides who may use it.
+      const agentId = String(req.headers['x-agent-id'] ?? '').trim();
+      let agent = null;
+      if (agentId) {
+        if (!/^\d{1,18}$/.test(agentId)) return send(res, 400, { error: 'invalid agent id' });
+        const rows = await sb(`/rest/v1/sc_agent?select=id,name,soul,memory&id=eq.${agentId}`, who.token);
+        agent = Array.isArray(rows) ? rows[0] : null;
+        if (!agent) return send(res, 403, { error: 'this agent is not available to you' });
+      }
+      payload = withProfile(payload, profile.text(agent));
+    }
     body = Buffer.from(JSON.stringify(payload));
   }
   const started = Date.now();
@@ -268,7 +285,7 @@ const server = http.createServer(async (req, res) => {
 
   let who;
   try {
-    who = await authorize(token);
+    who = { ...(await authorize(token)), token };
   } catch (e) {
     return send(res, 502, { error: 'auth check failed: ' + e.message });
   }
@@ -281,6 +298,8 @@ const server = http.createServer(async (req, res) => {
     switch (route.kind) {
       case 'ollama':
         return await proxyOllama(req, res, path, who);
+      case 'soul-template':
+        return send(res, 200, { soul: profile.soulTemplate() });
       case 'files-list':
         return send(res, 200, { files: (await files.list()).map(({ path: _p, ...m }) => m), allowed_extensions: ALLOWED_EXTENSIONS, max_bytes: MAX_FILE_BYTES });
       case 'files-upload': {

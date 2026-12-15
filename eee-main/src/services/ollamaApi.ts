@@ -155,12 +155,13 @@ export async function listRunningModels(cfg = getOllamaConfig()): Promise<Array<
 /** One non-streaming /api/chat round (with optional tools). */
 export async function ollamaChat(
   messages: OllamaMessage[],
-  opts: { tools?: OllamaToolDef[]; signal?: AbortSignal; cfg?: OllamaConfig } = {},
+  opts: { tools?: OllamaToolDef[]; signal?: AbortSignal; cfg?: OllamaConfig; agentId?: number } = {},
 ): Promise<OllamaMessage> {
   const cfg = opts.cfg ?? getOllamaConfig();
   const res = await fetch(url(cfg, '/api/chat'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    // X-Agent-Id: the gateway uses that agent's own SOUL and memory (M-179).
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...(opts.agentId ? { 'X-Agent-Id': String(opts.agentId) } : {}) },
     signal: opts.signal,
     body: JSON.stringify({
       model: cfg.model,

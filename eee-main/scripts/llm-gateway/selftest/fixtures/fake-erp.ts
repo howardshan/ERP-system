@@ -68,8 +68,11 @@ export async function searchDocuments(q: string) {
 // ollamaApi → this computer's Ollama, with the real public profile + the FAKE private profile
 import { AgentProfile, withProfile } from '../../agent.mjs';
 const profile = new AgentProfile(process.env.SELFTEST_PUBLIC_PROFILE!, process.env.SELFTEST_FAKE_AGENT!);
-export async function ollamaChat(messages: unknown[], opts: { tools?: unknown[] } = {}) {
-  const payload = withProfile({ model: process.env.SELFTEST_MODEL || 'qwen3:32b', messages, tools: opts.tools, stream: false, think: false, options: { num_ctx: 16384, temperature: 0.2 } }, profile.text());
+// FAKE agents (M-179) by id, set by a test: like the gateway with X-Agent-Id, their SOUL / memory are used.
+export const fakeAgents: Record<number, { name: string; soul: string; memory: string }> = {};
+export async function ollamaChat(messages: unknown[], opts: { tools?: unknown[]; agentId?: number } = {}) {
+  const agent = opts.agentId ? fakeAgents[opts.agentId] ?? null : null;
+  const payload = withProfile({ model: process.env.SELFTEST_MODEL || 'qwen3:32b', messages, tools: opts.tools, stream: false, think: false, options: { num_ctx: 16384, temperature: 0.2 } }, profile.text(agent));
   const r = await fetch((process.env.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const j = await r.json(); if (!r.ok) throw new Error(j.error); return j.message;
 }

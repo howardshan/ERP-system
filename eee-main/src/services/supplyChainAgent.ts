@@ -189,7 +189,7 @@ export function systemPrompt(lang: string) {
     'You are the Supply Chain Lead assistant inside the company ERP.',
     `Today is ${today}. Always answer in ${langName}.`,
     'Only state facts that come from tool results or your profile. If you do not know, say so — never guess or invent numbers.',
-    'You are read-only: you cannot create, change, move or delete anything.',
+    'You are read-only for ERP data: you cannot create, change, move or delete anything in the ERP. Only your own memory / SOUL can change, and only when the user explicitly asks.',
   ].join('\n');
 }
 
@@ -208,13 +208,16 @@ export async function runAgentTurn(
   signal?: AbortSignal,
   /** Earlier-conversation summary (agentMemory.memoryPrompt), added to the system prompt. */
   memory = '',
+  /** agentId: whose SOUL / memory the gateway uses; extraTools: e.g. the agent's own memory tools. */
+  opts: { agentId?: number; extraTools?: Tool[] } = {},
 ): Promise<{ reply: OllamaMessage; messages: OllamaMessage[] }> {
   const system = memory ? `${systemPrompt(lang)}\n\n${memory}` : systemPrompt(lang);
   const messages: OllamaMessage[] = [{ role: 'system', content: system }, ...history];
-  const toolDefs = TOOLS.map(t => t.def);
+  const tools = [...TOOLS, ...(opts.extraTools ?? [])];
+  const toolDefs = tools.map(t => t.def);
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const msg = await ollamaChat(messages, { tools: toolDefs, signal });
+    const msg = await ollamaChat(messages, { tools: toolDefs, signal, agentId: opts.agentId });
     messages.push(msg);
     const calls = msg.tool_calls ?? [];
     if (calls.length === 0) {
@@ -224,7 +227,7 @@ export async function runAgentTurn(
       const name = call.function.name;
       const args = call.function.arguments ?? {};
       onEvent({ type: 'tool_call', name, args });
-      const tool = TOOLS.find(t => t.def.function.name === name);
+      const tool = tools.find(t => t.def.function.name === name);
       let content: string;
       let ok = true;
       try {

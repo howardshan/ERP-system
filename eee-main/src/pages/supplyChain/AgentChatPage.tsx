@@ -4,47 +4,83 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   Bot, Send, Square, Wrench, User, AlertCircle, Cpu, Plus, MessageSquare, Archive, ArchiveRestore,
-  Pencil, Brain, Loader2, PanelLeftClose, PanelLeftOpen, Check, X,
+  Pencil, Brain, Loader2, PanelLeftClose, PanelLeftOpen, Check, X, Settings2, UserPlus, Users,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { getOllamaConfig, getOllamaVersion } from '../../services/ollamaApi';
 import {
-  useChats, initChats, createChat, renameChat, setArchived, sendMessage, stopChat, compactNow, memoryUse, type Chat,
+  useAgentStore, initAgents, selectAgent, newAgent, activeAgent, isMine,
+  createChat, renameChat, setChatArchived, sendMessage, stopChat, compactNow, memoryUse, type Chat,
 } from '../../services/agentChats';
+import AgentSettingsPanel from './AgentSettingsPanel';
 
 export default function AgentChatPage({ onOpenModel }: { onOpenModel: () => void }) {
   const { t, i18n } = useTranslation('supplyChain');
-  const { chats, running, saveError, userKey } = useChats();
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const store = useAgentStore();
+  const { running, saveError, status, loadError } = store;
+  const agent = activeAgent(store);
+  const chats = useMemo(() => (agent ? store.chatsByAgent[agent.id] ?? [] : []), [agent, store.chatsByAgent]);
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [newName, setNewName] = useState<string | null>(null);
+  const [showArchivedAgents, setShowArchivedAgents] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [listOpen, setListOpen] = useState(true);
-  const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: number; title: string } | null>(null);
   const [showMemory, setShowMemory] = useState(false);
   const [input, setInput] = useState('');
   const [online, setOnline] = useState<boolean | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const cfg = getOllamaConfig();
 
-  useEffect(() => { initChats(); }, []);
+  useEffect(() => { initAgents(t('agent.agents.defaultName')); }, [t]);
   useEffect(() => { getOllamaVersion().then(() => setOnline(true)).catch(() => setOnline(false)); }, []);
 
-  const visible = useMemo(() => chats.filter(c => c.archived === showArchived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [chats, showArchived]);
-  const chat: Chat | undefined = chats.find(c => c.id === activeId) ?? chats.filter(c => !c.archived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const byTime = (a: Chat, b: Chat) => b.updated_at.localeCompare(a.updated_at);
+  const visible = useMemo(() => chats.filter(c => c.archived === showArchived).sort(byTime), [chats, showArchived]);
+  const chat: Chat | undefined = chats.find(c => c.id === activeId) ?? chats.filter(c => !c.archived).sort(byTime)[0];
+  const ready = status === 'ready' && !!agent;
+  // Agents in the picker: own first, then shared with me; archived own ones only on request.
+  const pickable = store.agents.filter(a => (isMine(a, store) ? showArchivedAgents || !a.archived || a.id === agent?.id : true))
+    .sort((a, b) => Number(!isMine(a, store)) - Number(!isMine(b, store)) || a.created_at.localeCompare(b.created_at));
   const busy = chat ? !!running[chat.id] : false;
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [chat?.items.length, busy]);
 
-  const labels = { compacted: t('agent.memory.compacted'), stopped: t('agent.stopped'), error: t('agent.error'), empty: t('agent.emptyReply') };
+  const labels = {
+    compacted: t('agent.memory.compacted'), stopped: t('agent.stopped'), error: t('agent.error'), empty: t('agent.emptyReply'),
+    memoryChanged: t('agent.agents.memoryChanged'), soulChanged: t('agent.agents.soulChanged'),
+  };
+  const [actionError, setActionError] = useState<string | null>(null);
+  const fail = (e: unknown) => setActionError(e instanceof Error ? e.message : String(e));
 
   async function send(text: string) {
-    if (!text.trim() || !userKey) return;
-    const id = chat && !chat.archived ? chat.id : createChat();
-    setActiveId(id);
+    if (!text.trim() || !ready) return;
     setInput('');
+    setActionError(null);
+    let id: number;
+    try { id = chat && !chat.archived ? chat.id : await createChat(); } catch (e) { fail(e); setInput(text); return; }
+    setActiveId(id);
     try { await sendMessage(id, text, i18n.resolvedLanguage ?? 'en', labels); setOnline(true); } catch { setOnline(false); }
   }
 
-  function newChat() { setActiveId(createChat()); setInput(''); setShowArchived(false); }
+  async function newChat() {
+    setInput(''); setShowArchived(false); setActionError(null);
+    try { setActiveId(await createChat()); } catch (e) { fail(e); }
+  }
+
+  async function pickAgent(id: number) {
+    setActiveId(null); setShowMemory(false); setShowSettings(false); setShowArchived(false);
+    await selectAgent(id);
+  }
+
+  async function addAgent(e: React.FormEvent) {
+    e.preventDefault();
+    const name = (newName ?? '').trim();
+    if (!name) return;
+    setNewName(null); setActiveId(null); setActionError(null);
+    try { await newAgent(name); setShowSettings(true); } catch (err) { fail(err); }
+  }
 
   const examples = t('agent.examples', { returnObjects: true }) as unknown as string[];
   const use = chat ? memoryUse(chat) : 0;
@@ -54,8 +90,40 @@ export default function AgentChatPage({ onOpenModel }: { onOpenModel: () => void
       {/* Conversation list */}
       {listOpen && (
         <aside className="w-60 shrink-0 border-r border-slate-200 bg-white/60 flex flex-col min-h-0">
+          <div className="px-3 pt-3 space-y-1.5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{t('agent.agents.label')}</p>
+            <div className="flex items-center gap-1">
+              <select value={agent?.id ?? ''} onChange={e => pickAgent(Number(e.target.value))} disabled={!ready}
+                className="flex-1 min-w-0 text-xs px-2 py-1.5 border border-slate-300 rounded-lg bg-white">
+                {pickable.map(a => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}{isMine(a, store) ? (a.archived ? ` (${t('agent.agents.archived')})` : '') : ` · ${t('agent.agents.sharedBy', { owner: store.users[a.owner_id] || t('agent.agents.someone') })}`}
+                  </option>
+                ))}
+              </select>
+              <button onClick={() => setShowSettings(v => !v)} disabled={!ready} title={t('agent.agents.settings')} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 disabled:opacity-30"><Settings2 size={14} /></button>
+              <button onClick={() => setNewName('')} disabled={!ready} title={t('agent.agents.new')} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 disabled:opacity-30"><UserPlus size={14} /></button>
+            </div>
+            {newName !== null && (
+              <form onSubmit={addAgent} className="flex items-center gap-1">
+                <input autoFocus value={newName} onChange={e => setNewName(e.target.value.slice(0, 60))} placeholder={t('agent.agents.newPlaceholder')}
+                  onKeyDown={e => { if (e.key === 'Escape') setNewName(null); }}
+                  className="flex-1 min-w-0 px-2 py-1 text-xs border border-sky-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-200" />
+                <button type="submit" className="p-1 text-emerald-600"><Check size={13} /></button>
+                <button type="button" onClick={() => setNewName(null)} className="p-1 text-slate-400"><X size={13} /></button>
+              </form>
+            )}
+            {agent && !isMine(agent, store) && (
+              <p className="text-[10px] text-slate-500 flex items-center gap-1"><Users size={11} /> {t('agent.agents.sharedNote')}</p>
+            )}
+            {store.agents.some(a => isMine(a, store) && a.archived) && (
+              <button onClick={() => setShowArchivedAgents(v => !v)} className="text-[10px] text-slate-400 hover:text-slate-700">
+                {showArchivedAgents ? t('agent.agents.hideArchived') : t('agent.agents.showArchived')}
+              </button>
+            )}
+          </div>
           <div className="p-3 flex items-center gap-2">
-            <button onClick={newChat} className="flex-1 flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white">
+            <button onClick={newChat} disabled={!ready} className="flex-1 flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white">
               <Plus size={14} /> {t('agent.chats.new')}
             </button>
             <button onClick={() => setListOpen(false)} title={t('agent.chats.hideList')} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"><PanelLeftClose size={15} /></button>
@@ -82,7 +150,7 @@ export default function AgentChatPage({ onOpenModel }: { onOpenModel: () => void
                   </button>
                   <div className="hidden group-hover:flex items-center pr-1">
                     <button onClick={() => setEditing({ id: c.id, title: c.title })} title={t('agent.chats.rename')} className="p-1 text-slate-400 hover:text-slate-700"><Pencil size={12} /></button>
-                    <button onClick={() => setArchived(c.id, !c.archived)} disabled={!!running[c.id]} title={c.archived ? t('agent.chats.restore') : t('agent.chats.archive')} className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30">
+                    <button onClick={() => setChatArchived(c.id, !c.archived)} disabled={!!running[c.id]} title={c.archived ? t('agent.chats.restore') : t('agent.chats.archive')} className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30">
                       {c.archived ? <ArchiveRestore size={12} /> : <Archive size={12} />}
                     </button>
                   </div>
@@ -109,7 +177,7 @@ export default function AgentChatPage({ onOpenModel }: { onOpenModel: () => void
               <button onClick={() => setListOpen(true)} title={t('agent.chats.showList')} className="mt-0.5 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"><PanelLeftOpen size={15} /></button>
             )}
             <div className="min-w-0">
-              <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2"><Bot size={20} className="text-sky-600" /> {t('agent.title')}</h1>
+              <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2"><Bot size={20} className="text-sky-600" /> {agent?.name || t('agent.title')}</h1>
               <p className="text-xs text-slate-500 mt-0.5 truncate">{chat?.title || t('agent.subtitle')}</p>
             </div>
           </div>
@@ -134,6 +202,18 @@ export default function AgentChatPage({ onOpenModel }: { onOpenModel: () => void
             <span>{t('agent.offline', { url: cfg.baseUrl })}</span>
           </div>
         )}
+
+        {status === 'loading' && (
+          <div className="mx-4 sm:mx-6 mb-3 flex items-center gap-2 text-xs text-slate-500"><Loader2 size={13} className="animate-spin" /> {t('agent.agents.loading')}</div>
+        )}
+        {(loadError || actionError) && (
+          <div className="mx-4 sm:mx-6 mb-3 flex items-start gap-2 text-xs bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2">
+            <AlertCircle size={14} className="shrink-0 mt-0.5" />
+            <span>{loadError ? t('agent.agents.loadError', { error: loadError }) : actionError}</span>
+          </div>
+        )}
+
+        {showSettings && agent && <AgentSettingsPanel agent={agent} onClose={() => setShowSettings(false)} />}
 
         {/* Memory panel */}
         {showMemory && chat && (
@@ -226,7 +306,7 @@ export default function AgentChatPage({ onOpenModel }: { onOpenModel: () => void
                 <Square size={13} /> {t('agent.stop')}
               </button>
             ) : (
-              <button type="submit" disabled={!input.trim() || !userKey} className="h-10 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5">
+              <button type="submit" disabled={!input.trim() || !ready} className="h-10 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5">
                 <Send size={13} /> {t('agent.send')}
               </button>
             )}

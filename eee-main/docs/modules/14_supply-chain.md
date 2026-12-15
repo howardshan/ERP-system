@@ -36,13 +36,14 @@
 | BR-SC-17 | 导入表格：模型主机上的网关读取 MRP 表（`MRP_FILE`）或文件库里的 .xlsx / .xlsm / .csv，用**导入人自己的登录身份**写库（不用 service key）。默认「只补新增」：数据库里已有的记录不动；「用表格覆盖」才更新已有记录（旧值进修改记录）。每一页表格都完整存成数据表；同一页再导入是新增一个版本，旧版本保留并标记为旧。网关日志只记数量。有密码保护的 Excel（加密文件）读不了，导入页会直接提示「有密码保护」，需要另存一份不带密码的再导入。 |
 | BR-SC-18 | 物料页的计划数字（M-177，2026-12-16 用户决定）：① **预计到货**：采购在采购单行填「预计到货」(ETA)；没填的按「下单日 + 交期」估算并标「估」，交期先取 MRP 表的 Lead Time (Months)，没有再取供货关系里写的交期（3 weeks / 45 days）；都没有就显示未知。「下次到货」= 今天及以后最早的一个日期；日期已过还没到齐的行单独提示。在途计算不变（所有没到齐、状态不是 Received / Closed / Cancelled 的行都算）。② **在产订单** = 销售订单里 Balance Qty > 0 的订单。③ **未来 7 / 14 / 21 天用量**两种并列：按订单 = 承诺交期在今天起 7/14/21 天内的未交订单 × BOM（逐层展开，只算 MRP 里的原料，单位按表格原样：订单单位与 BOM 单位一致）；按历史 = 近 3 个月平均月用量 ÷ 30.4 × 天数。④ **提料**：已提 = 用量历史本月 QtyUsed 合计；还要提 = 全部未交订单 × BOM。⑤ **历年用量** = 用量历史按年汇总（前三个整年 + 今年至今）。数据来源按表头找最新导入的表：用量历史（ItemCode / ReferenceDate / QtyUsed）、销售订单（ItemCode / SalesOrderNo / PromiseDate / Balance Qty）、BOM（BillNo / ComponentItemCode / QuantityPerBill / CurrentBillRevision）。计算在数据库视图里实时进行（M-177，M-178 提速到 1 秒以内）。页面会显示这些表的日期范围；销售订单所有承诺交期都已过、或用量超过 45 天没更新时，提示重新导出导入。 |
 | BR-SC-19 | AI 助手多对话与记忆（2026-12-15）：每个用户可以开多个对话（新建 / 切换 / 改名 / 归档，不删除），对话保存在本机浏览器（`localStorage`，按登录用户分开，换电脑看不到），切到别的对话时原对话继续运行，同一浏览器的其他标签页会同步。记忆：模型一次只能看 16k token，聊天记录预算 6000 token；每次提问前先把较早轮次的工具结果缩短（后面的回答已经用过它），仍超预算就由本机模型把较早的轮次整理成摘要（只根据对话内容，不加入新信息），最近 2 轮原样保留；摘要随系统提示一起发给模型。可在「对话记忆」里查看摘要、手动「现在整理」。摘要请求不带系统消息，所以网关不会加上助手人设。 |
+| BR-SC-20 | 每个 agent 自己的 SOUL 和记忆、硬性准则改不了（M-179，2026-12-16 用户决定）：① 每人可以建**多个 agent**（名字 + SOUL + 记忆），第一次打开 AI 助手时自动建一个「我的助手」；新 agent 的 SOUL 从公司 `SOUL.md` 复制，记忆从空白开始。② **硬性准则**（`RULES.md`：只说知道的、只读、数据不出公司等）全公司统一，放在模型主机，不在数据库里；网关拼人设时 RULES 放最前面，agent 的 SOUL 和记忆之后再重复一遍「硬性准则提醒」，聊天和设置页都改不了。③ **改记忆 / SOUL**：用户在聊天里明确说「记住……」「以后回答……」时，agent 用 `update_agent_memory` / `update_agent_soul` 改**自己**的记忆 / SOUL（只能新增一行、删除含某段字的整行、替换某段字），聊天里会显示「已更新」；也可以在设置页直接改。每次改动（名字 / SOUL / 记忆）都记下改前改后，在设置页「修改记录」里看。上限：SOUL 4000 字、记忆 6000 字。④ **共享**：主人可以把 agent 共享给指定的人或所有能用 AI 助手的人；对方**能用、不能改**（用到它的 SOUL 和记忆，但改记忆的工具会拒绝）；对方的对话只有对方看得到。取消共享 = 关掉（行保留）。⑤ 对话从本机浏览器改存到数据库 `sc_agent_chat`（只有本人看得到，换电脑也在）；以前存在浏览器里的对话第一次打开时复制到第一个 agent 里（浏览器里的原样保留）。⑥ 不删除：agent 和对话只能归档；数据库收回 DELETE / TRUNCATE。 |
 | BR-SC-15 | 文件检索只在本机：检索索引由本机 Ollama 的向量模型（`EMBED_MODEL`，默认 bge-m3）生成，存放在 `C:\ERP-Agent\doc-index\`（私有 agent 目录，Claude 不读），不出本机；查询接口 `/docs/search` 需 `documents.view`。agent 引用文件内容时必须写明出处文件名，片段里没有答案就说查不到。 |
 
 ## Routes / Screens
 
 | screen | File | Description |
 |---|---|---|
-| `agent`（默认） | `src/pages/supplyChain/AgentChatPage.tsx` | AI 助手聊天界面：左侧对话列表（多个对话，新建 / 改名 / 归档，BR-SC-19），示例问题、显示工具调用过程、Markdown 表格回答、停止；「记忆 N%」打开对话记忆（摘要、现在整理）；需权限 `supply_chain.ai_agent.use` |
+| `agent`（默认） | `src/pages/supplyChain/AgentChatPage.tsx` | AI 助手聊天界面：左上选 agent（自己的和别人共享的）、新建 agent、齿轮打开 agent 设置（BR-SC-20）；左侧对话列表（多个对话，新建 / 改名 / 归档，BR-SC-19），示例问题、显示工具调用过程、Markdown 表格回答、停止；「记忆 N%」打开对话记忆（摘要、现在整理）；需权限 `supply_chain.ai_agent.use` |
 | `materials` | `src/pages/supplyChain/purchasing/MaterialsPage.tsx` | 物料（MRP）：用量、现有库存、在途、可用月数、下次到货（ETA 或估算）、在产订单数、订单需求 7/14/21 天（BR-SC-18）；点物料号展开：未到齐的采购单和到货日期、未来 7/14/21 天用量（按订单 / 按平均）、还要提料 / 本月已提料、历年用量；另外从最新导入的 MRP 表那一页（数据表里表头含 Item# 和 Current Inv 的当前版本）按物料号取出交期、MOQ、保质期、建议订购量显示在列表里，点物料号可展开这一行的全部栏位（含未来几个月的在途 / 期初库存）；这些栏位只读，要改到「数据表」里改；新增 / 修改（物料号建好后不能改）；需 `purchasing.view`，录入需 `purchasing.edit` |
 | `pos` | `src/pages/supplyChain/purchasing/PurchaseOrdersPage.tsx` | 采购单：未到齐 / 全部、搜索；「预计到货」(ETA) 栏位（M-177 后出现）；新增 / 修改（收货时改已到数量和状态） |
 | `vendors` | `src/pages/supplyChain/purchasing/VendorsPage.tsx` | 供应商：供货关系（物料 / 原料 → 供应商、交期、MOQ、主供应商）和供应商联系方式两个分页 |
@@ -70,7 +71,10 @@
 | `scripts/llm-gateway/config.mjs` | 脚本共用配置：进程环境变量优先，其次 `.env.local` |
 | `src/services/agentGatewayApi.ts` | 前端调网关的 `/docs/search` |
 | `src/services/agentMemory.ts` | 对话记忆（纯逻辑，可用假模型测试）：估算 token、缩短旧工具结果、超预算时把较早轮次整理成摘要（`prepare` / `compact`）、记忆提示词 |
-| `src/services/agentChats.ts` | 多对话存储（按用户存 localStorage、跨标签页同步、归档）和发送流程（先整理记忆 → `runAgentTurn` 带摘要） |
+| `src/services/agentApi.ts` | agent / 共享 / 修改记录 / 对话的数据库读写（用户自己的登录身份，RLS 决定能看能改什么，BR-SC-20）、取公司 SOUL 模板（网关 `/agent/soul-template`） |
+| `src/services/agentSelfTools.ts` | agent 改自己记忆 / SOUL 的两个工具（纯逻辑 + 注入的保存函数；共享给别人的 agent 在对方那里拒绝） |
+| `src/pages/supplyChain/AgentSettingsPanel.tsx` | agent 设置：名字、SOUL、记忆、换回公司模板、共享、修改记录、归档；别人共享的只能看 |
+| `src/services/agentChats.ts` | agent 和对话的页面状态：读取 / 新建 agent、选 agent、对话存数据库（防抖保存）、旧的浏览器对话迁入、发送（带 agent id 和改记忆工具）、整理记忆（BR-SC-19 / 20） |
 | `src/services/purchasingApi.ts` | 采购数据读写（Supabase，用户自己的登录身份）、导入（网关 `/import`）、AI 助手采购工具 `mrpQuery()` |
 | `src/pages/supplyChain/purchasing/plan.ts` / `MaterialPlanPanel.tsx` | 物料页计划数字的计算（到货估算、下次到货、历年用量、按平均的需求）和展开面板（BR-SC-18） |
 | `src/pages/supplyChain/purchasing/ui.tsx` | 采购页面共用：页头、搜索框、编辑弹窗（不用 window.confirm / alert） |
@@ -171,7 +175,8 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 ## Agent 档案（soul.md 等，2026-12-14）
 
 - **目的**：把本地模型配置成「供应链负责人」，负责从接单到出货的整条链路；人设与规则不写死在前端，改 md 即可，网关按修改时间热加载，无需重启。
-- **拼接顺序**（网关在 `/api/chat` 的第一条 system 消息前插入）：RULES → SOUL → PROCESS → TOOLS → COMPANY → MEMORY → 前端的日期 / 语言 / 兜底规则。没有 system 消息的请求（如「本地大模型」页的快速测试）不插入。
+- **拼接顺序**（网关在 `/api/chat` 的第一条 system 消息前插入）：RULES → SOUL → PROCESS → TOOLS → COMPANY → MEMORY → 前端的日期 / 语言 / 兜底规则。
+  带 `X-Agent-Id` 请求头时（BR-SC-20，M-179）：网关用该用户自己的登录身份读 `sc_agent`（RLS 决定能不能用），顺序变为 RULES → **该 agent 的 SOUL**（取代公司 SOUL.md）→ PROCESS → TOOLS → COMPANY → MEMORY → **该 agent 的记忆** → **硬性准则提醒**（用户写的 SOUL / 记忆和 RULES 冲突时以 RULES 为准）。读不到就 403，不会退回成别的 agent。没有 system 消息的请求（如「本地大模型」页的快速测试）不插入。
 - **私有档案**：`C:\ERP-Agent\COMPANY.md`（公司情况）、`MEMORY.md`（管理层决定、经验教训、标准问答）。首次启动从模板复制，之后网关不再覆盖；由用户在本机填写维护，模型只读。环境变量 `ERP_AGENT_DIR` 可改位置。
 - **前端**：`systemPrompt()` 只保留日期、语言和最基本规则；默认地址改为网关 `http://127.0.0.1:11435`（直连 Ollama :11434 仍可用，但不带档案）。
 - **测试方法（假数据）**：另起测试网关 `LLM_GATEWAY_PORT=11436`，`ERP_AGENT_DIR` / `ERP_UPLOAD_DIR` 指向临时目录里的假档案；不传 tools，用伪造的工具结果（FAKE-SKU / FAKE-L 批次）。结果：云端模型 403 ✅；被问到没有数据的指标回答「查不到」✅；要求外发资料被拒 ✅；按天龄红黄绿、FIFO 排出库优先级，on_hold 批次不出库 ✅。发现模型自己算日期差多算 1 天 → 改为代码预算天数（BR-SC-08）。
@@ -198,7 +203,7 @@ QC / 包装 / 生产工具在 `src/services/supplyChainTools.ts`（2026-12-14 �
 
 - **入口**：供应链 → 自测 → 「运行全部自测」，或每项的「只跑这一项」。模型主机上也可以 `npm run agent:selftest`（`-- 2` 只跑第 2 项）。
 - **清单即剧本**：`scripts/llm-gateway/selftest/SELFTEST.md` 里每个 `## n. 标题` + `脚本：\`xxx.test.mjs\`` 就是一项；网关 `GET /selftest` 解析清单并返回上次结果，`POST /selftest/run[?step=n]` 启动（同一时间只跑一次，409）。只允许运行 selftest 目录里的 `*.test.mjs`。
-- **现有 12 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）、采购表检查与文件检索（本机 bge-m3）、导入表格（假表格 + 假数据库接口）、对话记忆（假对话：整理逻辑 + 本机 32B 摘要与追问）。
+- **现有 14 项**：安全护栏、读取各类资料、查询工具、Agent 问答（本地模型）、资料审阅（本地模型，含一段假视频）、视频音频图片（本地语音识别 + 视觉模型）、微调训练数据（假数据，不需要模型）、微调前后对比（冒烟，本地模型）、采购表检查与文件检索（本机 bge-m3）、导入表格（假表格 + 假数据库接口）、对话记忆（假对话：整理逻辑 + 本机 32B 摘要与追问）、每个 agent 的 SOUL / 记忆（假 agent：人设拼接顺序、改记忆工具 + 本机 32B：记住、不乱改、改不了硬性准则、共享的改不了）。
 - **自测发现并修复的问题**：
   - `withDayCounts` 对时间戳用 UTC 日期，晚上 6 点（芝加哥）以后天数少算一天 → 时间戳改按本地日期计算（纯日期不变）。
   - Word 表格单元格被拆成多行 → 同一行单元格用制表符连在一行。
