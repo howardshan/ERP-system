@@ -1,0 +1,51 @@
+{
+  "brandName": "供应链",
+  "allModules": "全部模块",
+  "moduleHub": "模块中心",
+  "title": "供应链",
+  "nav": {
+    "agent": "AI 助手",
+    "model": "本地大模型"
+  },
+  "agent": {
+    "title": "供应链 AI 助手",
+    "subtitle": "由本机部署的大模型驱动,可查询物料、库存、批次、临期和收货记录(只读)。",
+    "empty": "问我任何关于库存和物料的问题,例如:",
+    "examples": [
+      "现在库存最多的 10 个物料是什么?",
+      "未来 30 天内有哪些批次会过期?",
+      "最近的收货记录有哪些?",
+      "目前有哪些批次处于隔离状态?"
+    ],
+    "placeholder": "输入问题,Enter 发送,Shift+Enter 换行",
+    "send": "发送",
+    "stop": "停止",
+    "clear": "清空对话",
+    "thinking": "本地模型思考中…",
+    "stopped": "已停止。",
+    "error": "出错",
+    "emptyReply": "(模型没有返回内容)",
+    "offline": "连不上本地模型服务 {{url}}。请确认 Ollama 已在这台电脑上运行。",
+    "privacyNote": "所有推理都在本机完成,数据不会发送到任何外部 AI 服务。",
+    "noPermission": "你没有使用 AI 助手的权限,请联系管理员在「用户与权限」中授予「供应链 · AI Agent · Use AI Agent」。"
+  },
+  "model": {
+    "title": "本地大模型",
+    "subtitle": "通过 Ollama 在本机运行的大语言模型,供 AI 助手调用。",
+    "server": "模型服务 (Ollama)",
+    "online": "运行中 · Ollama v{{version}}",
+    "offline": "未连接",
+    "offlineHelp": "1. 安装 Ollama:https://ollama.com/download\n2. 启动 Ollama(安装后会自动在后台运行)\n3. 在终端下载模型:ollama pull qwen3:32b",
+    "loaded": "已加载到显存",
+    "settings": "设置(仅保存在本浏览器)",
+    "url": "服务地址",
+    "model": "使用的模型",
+    "noTools": "该模型不支持工具调用,AI 助手将无法查询 ERP 数据。",
+    "think": "启用深度思考(更准但更慢)",
+    "save": "保存",
+    "saved": "已保存",
+    "test": "测试",
+    "testing": "测试中…",
+    "testPrompt": "用一句话介绍你自己。"
+  }
+}

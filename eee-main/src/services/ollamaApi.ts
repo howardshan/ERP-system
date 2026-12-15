@@ -1,0 +1,150 @@
+// Local LLM client — talks to an Ollama server running on this machine.
+//
+// The model never leaves the computer: the browser calls Ollama directly at
+// http://127.0.0.1:11434 (Ollama allows localhost / 127.0.0.1 / tauri:// origins
+// by default, so no proxy is needed). URL and model are configurable per
+// browser (localStorage), with defaults from VITE_OLLAMA_URL / VITE_OLLAMA_MODEL.
+//
+// From other networks the URL points at the LLM gateway (scripts/llm-gateway),
+// which requires the signed-in user's Supabase token — so every request sends
+// `Authorization: Bearer <access token>`. Plain local Ollama ignores it.
+
+import { supabase } from '../lib/supabase';
+
+export interface OllamaModel {
+  name: string;
+  size: number;
+  parameter_size?: string;
+  quantization_level?: string;
+  family?: string;
+  capabilities?: string[];
+}
+
+export interface OllamaToolCall {
+  function: { name: string; arguments: Record<string, unknown> };
+}
+
+export interface OllamaMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  tool_calls?: OllamaToolCall[];
+  tool_name?: string;
+  thinking?: string;
+}
+
+export interface OllamaToolDef {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: {
+      type: 'object';
+      properties: Record<string, { type: string; description: string; enum?: string[] }>;
+      required?: string[];
+    };
+  };
+}
+
+export interface OllamaConfig {
+  baseUrl: string;
+  model: string;
+  think: boolean;
+}
+
+const LS_KEY = 'erp_supply_chain_llm';
+const DEFAULT_URL = (import.meta.env.VITE_OLLAMA_URL as string | undefined) || 'http://127.0.0.1:11434';
+const DEFAULT_MODEL = (import.meta.env.VITE_OLLAMA_MODEL as string | undefined) || 'qwen3:32b';
+
+export function getOllamaConfig(): OllamaConfig {
+  const fallback: OllamaConfig = { baseUrl: DEFAULT_URL, model: DEFAULT_MODEL, think: false };
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return fallback;
+    return { ...fallback, ...JSON.parse(raw) };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveOllamaConfig(cfg: OllamaConfig): void {
+  localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+}
+
+function url(cfg: OllamaConfig, path: string) {
+  return cfg.baseUrl.replace(/\/+$/, '') + path;
+}
+
+async function authHeaders(): Promise<Record<string, string>> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Turn a gateway/Ollama error response into a readable message. */
+async function errorOf(res: Response): Promise<Error> {
+  let detail = '';
+  try { detail = ((await res.json()) as { error?: string }).error ?? ''; } catch { /* ignore */ }
+  return new Error(detail ? `${detail} (HTTP ${res.status})` : `HTTP ${res.status}`);
+}
+
+/** Ollama version — also serves as the "is the server up?" health check. */
+export async function getOllamaVersion(cfg = getOllamaConfig()): Promise<string> {
+  const res = await fetch(url(cfg, '/api/version'), { headers: await authHeaders(), signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw await errorOf(res);
+  return ((await res.json()) as { version: string }).version;
+}
+
+export async function listOllamaModels(cfg = getOllamaConfig()): Promise<OllamaModel[]> {
+  const res = await fetch(url(cfg, '/api/tags'), { headers: await authHeaders(), signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw await errorOf(res);
+  const data = (await res.json()) as {
+    models: Array<{
+      name: string; size: number; capabilities?: string[];
+      details?: { parameter_size?: string; quantization_level?: string; family?: string };
+    }>;
+  };
+  return (data.models ?? []).map(m => ({
+    name: m.name,
+    size: m.size,
+    parameter_size: m.details?.parameter_size,
+    quantization_level: m.details?.quantization_level,
+    family: m.details?.family,
+    capabilities: m.capabilities,
+  }));
+}
+
+/** Models currently loaded into GPU/RAM. */
+export async function listRunningModels(cfg = getOllamaConfig()): Promise<Array<{ name: string; size_vram: number }>> {
+  const res = await fetch(url(cfg, '/api/ps'), { headers: await authHeaders(), signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw await errorOf(res);
+  const data = (await res.json()) as { models: Array<{ name: string; size_vram: number }> };
+  return data.models ?? [];
+}
+
+/** One non-streaming /api/chat round (with optional tools). */
+export async function ollamaChat(
+  messages: OllamaMessage[],
+  opts: { tools?: OllamaToolDef[]; signal?: AbortSignal; cfg?: OllamaConfig } = {},
+): Promise<OllamaMessage> {
+  const cfg = opts.cfg ?? getOllamaConfig();
+  const res = await fetch(url(cfg, '/api/chat'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    signal: opts.signal,
+    body: JSON.stringify({
+      model: cfg.model,
+      messages,
+      tools: opts.tools,
+      stream: false,
+      think: cfg.think,
+      options: { temperature: 0.2, num_ctx: 16384 },
+    }),
+  });
+  if (!res.ok) throw await errorOf(res);
+  const data = (await res.json()) as { message: OllamaMessage };
+  return data.message;
+}

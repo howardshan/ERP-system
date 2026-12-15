@@ -462,6 +462,26 @@ export const PERMISSION_STRUCTURE: Record<string, ModuleDef> = {
       },
     },
   },
+  // Supply Chain — local LLM + read-only AI agent. Module access is granted via
+  // user_module_access like every other module; the agent itself only reads
+  // warehouse data through the user's own session (RLS applies).
+  supply_chain: {
+    label: 'Supply Chain',
+    resources: {
+      module_permissions: {
+        label: 'Module Permissions',
+        permissions: [
+          { id: 'manage', label: 'Manage User Permissions', prereq: null },
+        ],
+      },
+      ai_agent: {
+        label: 'AI Agent',
+        permissions: [
+          { id: 'use', label: 'Use AI Agent', prereq: null },
+        ],
+      },
+    },
+  },
   // M-155 — Central, cross-module system log (reads v_system_audit_log).
   logs: {
     label: 'Logs & Audit',

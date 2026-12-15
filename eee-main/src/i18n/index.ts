@@ -17,6 +17,7 @@ import en_qc from '../locales/en/qc.json';
 import en_ui from '../locales/en/ui.json';
 import en_warehouse from '../locales/en/warehouse.json';
 import en_workflowBuilder from '../locales/en/workflowBuilder.json';
+import en_supplyChain from '../locales/en/supplyChain.json';
 import zh_app from '../locales/zh/app.json';
 import zh_auth from '../locales/zh/auth.json';
 import zh_dashboard from '../locales/zh/dashboard.json';
@@ -32,6 +33,7 @@ import zh_qc from '../locales/zh/qc.json';
 import zh_ui from '../locales/zh/ui.json';
 import zh_warehouse from '../locales/zh/warehouse.json';
 import zh_workflowBuilder from '../locales/zh/workflowBuilder.json';
+import zh_supplyChain from '../locales/zh/supplyChain.json';
 import es_app from '../locales/es/app.json';
 import es_auth from '../locales/es/auth.json';
 import es_dashboard from '../locales/es/dashboard.json';
@@ -47,6 +49,7 @@ import es_qc from '../locales/es/qc.json';
 import es_ui from '../locales/es/ui.json';
 import es_warehouse from '../locales/es/warehouse.json';
 import es_workflowBuilder from '../locales/es/workflowBuilder.json';
+import es_supplyChain from '../locales/es/supplyChain.json';
 
 // Supported UI languages. `es` = Mexican Spanish (es-MX).
 export const SUPPORTED_LANGS = [
@@ -55,7 +58,7 @@ export const SUPPORTED_LANGS = [
   { code: 'es', label: 'Español' },
 ] as const;
 
-export const NAMESPACES = ["app","auth","common","dashboard","faq","finance","hr","nav","packaging","production","qc","ui","warehouse","workflowBuilder"] as const;
+export const NAMESPACES = ["app","auth","common","dashboard","faq","finance","hr","nav","packaging","production","qc","ui","warehouse","workflowBuilder","supplyChain"] as const;
 
 void i18n
   .use(LanguageDetector)
@@ -78,6 +81,7 @@ void i18n
       ui: en_ui,
       warehouse: en_warehouse,
       workflowBuilder: en_workflowBuilder,
+      supplyChain: en_supplyChain,
     },
     zh: {
       app: zh_app,
@@ -95,6 +99,7 @@ void i18n
       ui: zh_ui,
       warehouse: zh_warehouse,
       workflowBuilder: zh_workflowBuilder,
+      supplyChain: zh_supplyChain,
     },
     es: {
       app: es_app,
@@ -112,6 +117,7 @@ void i18n
       ui: es_ui,
       warehouse: es_warehouse,
       workflowBuilder: es_workflowBuilder,
+      supplyChain: es_supplyChain,
     },
     },
     fallbackLng: 'en',

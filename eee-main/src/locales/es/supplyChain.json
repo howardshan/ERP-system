@@ -1,0 +1,51 @@
+{
+  "brandName": "Cadena de Suministro",
+  "allModules": "Todos los módulos",
+  "moduleHub": "Centro de módulos",
+  "title": "Cadena de Suministro",
+  "nav": {
+    "agent": "Agente IA",
+    "model": "Modelo local"
+  },
+  "agent": {
+    "title": "Agente IA de Cadena de Suministro",
+    "subtitle": "Funciona con un modelo grande que corre en esta computadora. Consulta artículos, inventario, lotes, caducidad y recepciones (solo lectura).",
+    "empty": "Pregunta lo que quieras sobre inventario y materiales, por ejemplo:",
+    "examples": [
+      "¿Cuáles son los 10 artículos con más existencias?",
+      "¿Qué lotes caducan en los próximos 30 días?",
+      "Muestra las recepciones de mercancía más recientes.",
+      "¿Qué lotes están en cuarentena ahora?"
+    ],
+    "placeholder": "Escribe una pregunta — Enter para enviar, Shift+Enter para nueva línea",
+    "send": "Enviar",
+    "stop": "Detener",
+    "clear": "Borrar chat",
+    "thinking": "El modelo local está pensando…",
+    "stopped": "Detenido.",
+    "error": "Error",
+    "emptyReply": "(El modelo no devolvió texto)",
+    "offline": "No se puede conectar al servidor del modelo local en {{url}}. Verifica que Ollama esté corriendo en esta computadora.",
+    "privacyNote": "Toda la inferencia se ejecuta en esta máquina; no se envían datos a ningún servicio de IA externo.",
+    "noPermission": "No tienes permiso para usar el agente IA. Pide a un administrador que otorgue \"Supply Chain · AI Agent · Use AI Agent\" en Usuarios y Autenticación."
+  },
+  "model": {
+    "title": "Modelo local",
+    "subtitle": "Un modelo de lenguaje grande que corre en esta computadora mediante Ollama, usado por el agente IA.",
+    "server": "Servidor del modelo (Ollama)",
+    "online": "En ejecución · Ollama v{{version}}",
+    "offline": "Sin conexión",
+    "offlineHelp": "1. Instala Ollama: https://ollama.com/download\n2. Inicia Ollama (queda corriendo en segundo plano)\n3. Descarga un modelo en una terminal: ollama pull qwen3:32b",
+    "loaded": "Cargado en VRAM",
+    "settings": "Configuración (solo se guarda en este navegador)",
+    "url": "URL del servidor",
+    "model": "Modelo",
+    "noTools": "Este modelo no admite llamadas a herramientas; el agente no podrá consultar datos del ERP.",
+    "think": "Activar razonamiento profundo (más preciso, más lento)",
+    "save": "Guardar",
+    "saved": "Guardado",
+    "test": "Probar",
+    "testing": "Probando…",
+    "testPrompt": "Preséntate en una sola frase."
+  }
+}

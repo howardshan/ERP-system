@@ -16,6 +16,7 @@ import {
   Settings,
   HelpCircle,
   ScrollText,
+  Truck,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '../contexts/PermissionContext';
@@ -96,6 +97,24 @@ const MODULES: Module[] = [
       chevron: 'text-emerald-500',
     },
     features: ['Lot Traceability', 'Goods Receipt', 'Stock Transfer', 'Inventory Balance'],
+  },
+  {
+    id: 'supply_chain',
+    label: 'Supply Chain',
+    description: 'Local LLM deployed on this computer plus a supply-chain AI agent.',
+    icon: Truck,
+    status: 'active',
+    color: {
+      bg: 'bg-sky-50',
+      border: 'border-sky-200',
+      icon: 'text-sky-600',
+      iconBg: 'bg-sky-100',
+      badge: 'bg-sky-100 border-sky-200',
+      badgeText: 'text-sky-700',
+      button: 'bg-sky-600 hover:bg-sky-500 text-white',
+      chevron: 'text-sky-500',
+    },
+    features: ['Local LLM', 'AI Agent', 'Stock & Lot Lookup', 'On-Premise Data'],
   },
   {
     id: 'sales',

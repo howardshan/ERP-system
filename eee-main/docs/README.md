@@ -18,6 +18,7 @@
 | 后端/数据库 | Supabase（PostgreSQL + Auth + Storage + Edge Functions） |
 | ORM/客户端 | @supabase/supabase-js v2 |
 | AI 功能（规划中） | @google/genai（Gemini） |
+| 本地大模型 | Ollama（本机 GPU，默认 qwen3:32b），Supply Chain 模块的 AI 助手使用 |
 
 ---
 
@@ -127,6 +128,7 @@ eee-main/
 | `hr` | `HRModule` | `src/pages/hr/HRModule.tsx` | ✅ 已完成 |
 | `qc` | `QualityControlModule` | `src/pages/qc/QualityControlModule.tsx` | ✅ 已完成（Phase 1 MVP，移植自 qc-demo） |
 | `docs` | `DocsPage` | `src/pages/DocsPage.tsx` | ✅ 已完成 |
+| `supply_chain` | `SupplyChainModule` → AI Agent / Local Model | `src/pages/supplyChain/SupplyChainModule.tsx` | ✅ 第一阶段（本机 Ollama 大模型 + 只读供应链 AI 助手，见 `docs/modules/14_supply-chain.md`） |
 | `faq` | `FaqModule` | `src/pages/faq/FaqModule.tsx` | ✅ 已完成（带搜索的常见问题，覆盖 Phase 1 模块 A–H,三语;**对所有人可见,不走 `canAccessModule`**,`faq` i18n 命名空间) |
 
 ### Workflow 模块内子路由
@@ -307,6 +309,7 @@ App（正常渲染）  ←──────────────────
 | **Production 成型生产日报** | ✅ 第一阶段（1:1 复刻 Excel 录入） | → modules/12_production-daily-report.md |
 | P&L / 资产负债表 | 🔲 未开始 | — |
 | **Workflow Studio** | ✅ 完成（执行引擎待开发） | → modules/05_workflow-studio.md |
+| **Supply Chain（本地大模型 + AI 助手）** | ✅ 第一阶段 | → modules/14_supply-chain.md |
 
 ---
 

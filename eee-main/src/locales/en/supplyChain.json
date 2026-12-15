@@ -1,0 +1,51 @@
+{
+  "brandName": "Supply Chain",
+  "allModules": "All Modules",
+  "moduleHub": "Module Hub",
+  "title": "Supply Chain",
+  "nav": {
+    "agent": "AI Agent",
+    "model": "Local Model"
+  },
+  "agent": {
+    "title": "Supply Chain AI Agent",
+    "subtitle": "Powered by a large model running on this computer. Looks up items, stock, lots, expiry and receipts (read-only).",
+    "empty": "Ask anything about inventory and materials, for example:",
+    "examples": [
+      "What are the top 10 items by stock on hand?",
+      "Which lots expire in the next 30 days?",
+      "Show the most recent goods receipts.",
+      "Which lots are in quarantine right now?"
+    ],
+    "placeholder": "Type a question — Enter to send, Shift+Enter for a new line",
+    "send": "Send",
+    "stop": "Stop",
+    "clear": "Clear chat",
+    "thinking": "Local model is thinking…",
+    "stopped": "Stopped.",
+    "error": "Error",
+    "emptyReply": "(The model returned no text)",
+    "offline": "Cannot reach the local model server at {{url}}. Make sure Ollama is running on this computer.",
+    "privacyNote": "All inference runs on this machine — no data is sent to any external AI service.",
+    "noPermission": "You do not have permission to use the AI agent. Ask an admin to grant \"Supply Chain · AI Agent · Use AI Agent\" in Users & Authentication."
+  },
+  "model": {
+    "title": "Local Model",
+    "subtitle": "A large language model running on this computer through Ollama, used by the AI agent.",
+    "server": "Model server (Ollama)",
+    "online": "Running · Ollama v{{version}}",
+    "offline": "Not connected",
+    "offlineHelp": "1. Install Ollama: https://ollama.com/download\n2. Start Ollama (it runs in the background after install)\n3. Download a model in a terminal: ollama pull qwen3:32b",
+    "loaded": "Loaded in VRAM",
+    "settings": "Settings (saved in this browser only)",
+    "url": "Server URL",
+    "model": "Model",
+    "noTools": "This model does not support tool calling — the agent won't be able to query ERP data.",
+    "think": "Enable deep thinking (more accurate, slower)",
+    "save": "Save",
+    "saved": "Saved",
+    "test": "Test",
+    "testing": "Testing…",
+    "testPrompt": "Introduce yourself in one sentence."
+  }
+}

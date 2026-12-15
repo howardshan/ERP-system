@@ -8,6 +8,7 @@ export interface ModuleInfo { id: string; label: string }
 export const ALL_MODULES: ModuleInfo[] = [
   { id: 'finance',    label: '财务管理' },
   { id: 'warehouse',  label: '仓储与库存' },
+  { id: 'supply_chain', label: '供应链' },
   { id: 'production', label: '生产制造' },
   { id: 'qc',         label: '质量控制' },
   { id: 'packaging',  label: '包装' },

@@ -28,6 +28,7 @@ import QualityControlModule from './pages/qc/QualityControlModule';
 import PackagingModule from './pages/packaging/PackagingModule';
 import ProductionModule from './pages/production/ProductionModule';
 import WarehouseModule from './pages/warehouse/WarehouseModule';
+import SupplyChainModule from './pages/supplyChain/SupplyChainModule';
 import DashboardModule from './pages/dashboard/DashboardModule';
 import AuditLog from './pages/finance/AuditLog';
 import FaqModule from './pages/faq/FaqModule';
@@ -285,6 +286,10 @@ function AppShell({
 
   if (activeModule === 'warehouse') {
     return <WarehouseModule onHome={() => setActiveModule('home')} />;
+  }
+
+  if (activeModule === 'supply_chain') {
+    return <SupplyChainModule onHome={() => setActiveModule('home')} />;
   }
 
   return <ModulePlaceholder name={activeModule} onHome={() => setActiveModule('home')} />;

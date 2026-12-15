@@ -1,0 +1,217 @@
+// Supply Chain AI agent — a tool-calling loop on top of the local Ollama model.
+//
+// The model can only call the READ-ONLY tools below. Every tool goes through
+// the existing warehouseApi (Supabase, signed-in user's session), so RLS and the
+// user's own data access still apply — the agent never sees more than the user.
+
+import {
+  listItems, listBalance, listExpiring, listTransactions, listGoodsReceipts, listLots,
+} from './warehouseApi';
+import { ollamaChat, type OllamaMessage, type OllamaToolDef } from './ollamaApi';
+
+const MAX_ROWS = 40;
+const MAX_ROUNDS = 6;
+
+function matches(text: string | null | undefined, q?: unknown): boolean {
+  if (!q || typeof q !== 'string' || !q.trim()) return true;
+  return (text ?? '').toLowerCase().includes(q.trim().toLowerCase());
+}
+
+function cap<T>(rows: T[]) {
+  return { total: rows.length, returned: Math.min(rows.length, MAX_ROWS), rows: rows.slice(0, MAX_ROWS) };
+}
+
+const num = (v: unknown, d: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : d;
+};
+
+interface Tool {
+  def: OllamaToolDef;
+  run: (args: Record<string, unknown>) => Promise<unknown>;
+}
+
+const TOOLS: Tool[] = [
+  {
+    def: {
+      type: 'function',
+      function: {
+        name: 'search_items',
+        description: 'Search item master data (raw materials, packaging, intermediates, finished goods) by SKU or name.',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'Part of SKU or item name. Empty = all items.' },
+            item_type: { type: 'string', description: 'Optional item type filter.', enum: ['raw_material', 'packaging', 'intermediate', 'finished_good'] },
+          },
+        },
+      },
+    },
+    run: async (a) => {
+      const items = await listItems();
+      return cap(items
+        .filter(i => (matches(i.sku, a.query) || matches(i.name, a.query)) && (!a.item_type || i.item_type === a.item_type))
+        .map(i => ({ id: i.id, sku: i.sku, name: i.name, type: i.item_type, status: i.status, shelf_life_days: i.shelf_life_days, standard_cost: i.standard_cost })));
+    },
+  },
+  {
+    def: {
+      type: 'function',
+      function: {
+        name: 'get_inventory_balance',
+        description: 'Current on-hand / allocated / available stock by item, lot and location. Use to answer "how much X do we have".',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'Part of SKU or item name. Empty = all stock.' },
+            location_code: { type: 'string', description: 'Optional part of a location code.' },
+          },
+        },
+      },
+    },
+    run: async (a) => {
+      const rows = await listBalance();
+      const filtered = rows.filter(r => (matches(r.item_sku, a.query) || matches(r.item_name, a.query)) && matches(r.location_code, a.location_code));
+      const totals: Record<string, { sku: string; name: string; on_hand: number; available: number; uom: string }> = {};
+      for (const r of filtered) {
+        const t = totals[r.item_sku] ??= { sku: r.item_sku, name: r.item_name, on_hand: 0, available: 0, uom: r.base_uom };
+        t.on_hand += Number(r.quantity_on_hand);
+        t.available += Number(r.quantity_available);
+      }
+      return {
+        totals_by_item: Object.values(totals).slice(0, MAX_ROWS),
+        detail: cap(filtered.map(r => ({
+          sku: r.item_sku, lot: r.lot_number, lot_status: r.lot_status, expiry: r.expiry_date,
+          location: r.location_code, on_hand: r.quantity_on_hand, allocated: r.quantity_allocated,
+          available: r.quantity_available, uom: r.base_uom,
+        }))),
+      };
+    },
+  },
+  {
+    def: {
+      type: 'function',
+      function: {
+        name: 'list_expiring_lots',
+        description: 'Lots expiring within N days (negative days_until_expiry = already expired).',
+        parameters: {
+          type: 'object',
+          properties: { days_ahead: { type: 'number', description: 'Look-ahead window in days, default 30.' } },
+        },
+      },
+    },
+    run: async (a) => cap(await listExpiring(num(a.days_ahead, 30))),
+  },
+  {
+    def: {
+      type: 'function',
+      function: {
+        name: 'list_lots',
+        description: 'List inventory lots, optionally filtered by status.',
+        parameters: {
+          type: 'object',
+          properties: {
+            status: { type: 'string', description: 'Optional lot status.', enum: ['quarantine', 'available', 'on_hold', 'consumed', 'rejected', 'expired'] },
+          },
+        },
+      },
+    },
+    run: async (a) => {
+      const lots = await listLots();
+      return cap(lots.filter(l => !a.status || l.status === a.status));
+    },
+  },
+  {
+    def: {
+      type: 'function',
+      function: {
+        name: 'list_recent_transactions',
+        description: 'Recent inventory movements (receipts, transfers, adjustments, consumption), newest first.',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'Optional part of SKU or item name.' },
+            limit: { type: 'number', description: 'Max rows to fetch, default 50.' },
+          },
+        },
+      },
+    },
+    run: async (a) => {
+      const rows = await listTransactions({ limit: Math.min(num(a.limit, 50), 200) });
+      return cap(rows.filter(r => matches(r.item_sku, a.query) || matches(r.item_name, a.query)));
+    },
+  },
+  {
+    def: {
+      type: 'function',
+      function: {
+        name: 'list_goods_receipts',
+        description: 'Goods receipt notes (GRN) — inbound deliveries from suppliers, newest first.',
+        parameters: { type: 'object', properties: {} },
+      },
+    },
+    run: async () => cap(await listGoodsReceipts()),
+  },
+];
+
+export const AGENT_TOOL_NAMES = TOOLS.map(t => t.def.function.name);
+
+function systemPrompt(lang: string) {
+  const today = new Date().toISOString().slice(0, 10);
+  const langName = lang.startsWith('zh') ? 'Simplified Chinese' : lang.startsWith('es') ? 'Mexican Spanish' : 'English';
+  return [
+    'You are the Supply Chain assistant inside a pet-food manufacturing ERP.',
+    `Today is ${today}. Always answer in ${langName}.`,
+    'Use the provided tools to look up real data before answering questions about items, stock, lots, expiry, receipts or inventory movements. Never invent numbers.',
+    'You are read-only: you cannot create, change or delete anything. If asked to, explain what the user should do in the ERP instead.',
+    'If a tool returns an error or no rows, say so plainly. Keep answers concise; use short tables or bullet lists for data.',
+  ].join('\n');
+}
+
+export type AgentEvent =
+  | { type: 'tool_call'; name: string; args: Record<string, unknown> }
+  | { type: 'tool_result'; name: string; ok: boolean; summary: string };
+
+/**
+ * Run one user turn. `history` holds prior user/assistant messages (no system).
+ * Returns the final assistant message plus the full message list to keep.
+ */
+export async function runAgentTurn(
+  history: OllamaMessage[],
+  lang: string,
+  onEvent: (e: AgentEvent) => void,
+  signal?: AbortSignal,
+): Promise<{ reply: OllamaMessage; messages: OllamaMessage[] }> {
+  const messages: OllamaMessage[] = [{ role: 'system', content: systemPrompt(lang) }, ...history];
+  const toolDefs = TOOLS.map(t => t.def);
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const msg = await ollamaChat(messages, { tools: toolDefs, signal });
+    messages.push(msg);
+    const calls = msg.tool_calls ?? [];
+    if (calls.length === 0) {
+      return { reply: msg, messages: messages.slice(1) };
+    }
+    for (const call of calls) {
+      const name = call.function.name;
+      const args = call.function.arguments ?? {};
+      onEvent({ type: 'tool_call', name, args });
+      const tool = TOOLS.find(t => t.def.function.name === name);
+      let content: string;
+      let ok = true;
+      try {
+        if (!tool) throw new Error(`Unknown tool: ${name}`);
+        const result = await tool.run(args);
+        content = JSON.stringify(result);
+      } catch (e) {
+        ok = false;
+        content = JSON.stringify({ error: e instanceof Error ? e.message : String(e) });
+      }
+      onEvent({ type: 'tool_result', name, ok, summary: content.length > 160 ? content.slice(0, 160) + '…' : content });
+      messages.push({ role: 'tool', tool_name: name, content });
+    }
+  }
+  const reply: OllamaMessage = { role: 'assistant', content: '(Stopped: too many tool calls in one turn.)' };
+  messages.push(reply);
+  return { reply, messages: messages.slice(1) };
+}

@@ -182,6 +182,16 @@
           "2": "Trilingual",
           "3": "Operator guides"
         }
+      },
+      "supply_chain": {
+        "label": "Supply Chain",
+        "description": "A large model deployed on this computer plus a supply-chain AI agent that answers questions about items, stock, lots and expiry.",
+        "features": {
+          "0": "Local LLM (Ollama)",
+          "1": "AI Agent",
+          "2": "Stock & Lot Lookup",
+          "3": "Data Stays On-Premise"
+        }
       }
     }
   },

@@ -182,6 +182,16 @@
           "2": "Trilingüe",
           "3": "Guías para operadores"
         }
+      },
+      "supply_chain": {
+        "label": "Cadena de Suministro",
+        "description": "Un modelo grande instalado en esta computadora y un agente IA que responde sobre artículos, inventario, lotes y caducidad.",
+        "features": {
+          "0": "LLM local (Ollama)",
+          "1": "Agente IA",
+          "2": "Consulta de inventario y lotes",
+          "3": "Los datos no salen del equipo"
+        }
       }
     }
   },
